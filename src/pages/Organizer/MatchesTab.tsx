@@ -33,10 +33,8 @@ export default function MatchesTab({ data, reload }: TabProps) {
     try { await fn() } catch (e) { toast.error((e as Error).message) }
     await reload(); setBusy(false)
   }
-  const update = (id: number, p: { court_id?: string | null; status?: 'called' | 'scheduled' }, only?: 'called' | 'scheduled') => attempt(async () => {
-    let q = supabase.from('matches').update(p).eq('id', id)
-    if (only) q = q.eq('status', only)
-    const { error } = await q
+  const update = (id: number, p: { court_id: string | null }) => attempt(async () => {
+    const { error } = await supabase.from('matches').update(p).eq('id', id)
     if (error) throw new Error(error.message)
   })
   const move = (id: number, mv: QueueMove) => attempt(async () => {
@@ -116,14 +114,12 @@ export default function MatchesTab({ data, reload }: TabProps) {
                   <td className="font-score text-lg font-bold">{m.score_a}–{m.score_b}</td>
                   <td>
                     <div className="flex flex-wrap gap-1">
-                      {m.status === 'scheduled' && m.team_a_id && m.team_b_id && <button className="btn btn-secondary btn-sm" onClick={() => update(m.id, { status: 'called' })}>{t('call')}</button>}
                       {m.status === 'scheduled' && <>
                         <button className="btn btn-ghost btn-sm" title={t('moveUp')} aria-label={t('moveUp')} disabled={busy} onClick={() => move(m.id, 'up')}>↑</button>
                         <button className="btn btn-ghost btn-sm" title={t('moveDown')} aria-label={t('moveDown')} disabled={busy} onClick={() => move(m.id, 'down')}>↓</button>
                         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => move(m.id, 'front')}>{t('playNext')}</button>
                         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => move(m.id, 'back')}>{t('delay')}</button>
                       </>}
-                      {m.status === 'called' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => update(m.id, { status: 'scheduled' }, 'called')}>{t('uncall')}</button>}
                       {m.status === 'finished' && <button className="btn btn-primary btn-sm" onClick={() => attempt(() => orgConfirm(m.id))}>{t('confirm')}</button>}
                       {m.status === 'confirmed' && <button className="btn btn-secondary btn-sm" onClick={() => reopen(m)}>{t('reopen')}</button>}
                       {(m.status !== 'scheduled' || (m.team_a_id && m.team_b_id)) && <button className="btn btn-ghost btn-sm" onClick={() => setOv(ov?.id === m.id ? null : { id: m.id, a: String(m.score_a), b: String(m.score_b), reason: '' })}>{t('override')}</button>}

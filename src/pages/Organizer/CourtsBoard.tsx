@@ -6,7 +6,7 @@ import { orgConfirm, orgSetScore } from '../../lib/api'
 import { displayLabel, teamName, teamShort } from '../../lib/display'
 import { useT } from '../../lib/i18n'
 import type { TabProps } from '../../lib/useTournamentData'
-import type { Court, Match } from '../../lib/types'
+import type { Match } from '../../lib/types'
 import { queueUpdates, type QueueMove } from '../../lib/queue'
 import { useToast } from '../../components/Toast'
 import { Avatar } from '../../components/Avatar'
@@ -25,7 +25,7 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
   const ready = (m: Match) => m.status === 'scheduled' && !!m.team_a_id && !!m.team_b_id
   const unassigned = data.matches.filter(m => ready(m) && m.court_id === null)
 
-  const patch = async (id: number, p: { court_id?: string | null; status?: 'called' | 'scheduled' }, only?: 'called' | 'scheduled') => {
+  const patch = async (id: number, p: { court_id: string | null }, only?: 'scheduled') => {
     let q = supabase.from('matches').update(p).eq('id', id)
     if (only) q = q.eq('status', only)
     const { error } = await q
@@ -43,13 +43,6 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
     await reload(); setBusy(false)
   }
   const act = async (fn: () => Promise<unknown> | void) => { setBusy(true); try { await fn() } finally { setBusy(false) } }
-
-  const callNext = (c: Court, busy: boolean, next?: Match) => {
-    if (busy) return
-    if (next) return patch(next.id, { status: 'called' })
-    const pick = unassigned[0]
-    if (pick) patch(pick.id, { court_id: c.id, status: 'called' })
-  }
 
   const confirm = async (id: number) => {
     try { await orgConfirm(id); reload() } catch (e) { toast.error((e as Error).message) }
@@ -110,9 +103,6 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
                 </div>
               </div>
             ) : <div className="muted mb-3 text-sm">{t('noCurrent')}</div>}
-            {cur?.status === 'called' && (
-              <button className="btn btn-secondary btn-sm mb-3" disabled={busy} onClick={() => act(() => patch(cur.id, { status: 'scheduled' }, 'called'))}>{t('uncall')}</button>
-            )}
             <div className="mb-3 rounded-md bg-ink-50 p-3 text-sm">
               <div className="label mb-1">{t('courtQueue')}</div>
               {queue.length === 0 ? '—' : (
@@ -146,9 +136,7 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button className="btn btn-primary btn-sm" disabled={!!active || (!next && !unassigned.length)}
-                onClick={() => callNext(c, !!active, next)}>{t('callNext')}</button>
-              <select className="input !h-8 min-w-0 flex-1 basis-40 text-xs" value="" onChange={e => e.target.value && patch(Number(e.target.value), { court_id: c.id })}>
+              <select className="input !h-8 w-full text-xs" value="" onChange={e => e.target.value && patch(Number(e.target.value), { court_id: c.id })}>
                 <option value="">{t('assignMatch')}</option>
                 {unassigned.map(m => (
                   <option key={m.id} value={m.id}>{displayLabel(m, data.stages)} {teamName(data.teams, m.team_a_id)} – {teamName(data.teams, m.team_b_id)}</option>
