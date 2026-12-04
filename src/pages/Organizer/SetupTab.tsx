@@ -1,6 +1,5 @@
 import { useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Avatar } from '../../components/Avatar'
 import { SlugField } from '../../components/SlugField'
 import { absUrl, adminPath, isValidSlug, pubPath, slugify, tvPath } from '../../lib/paths'
 import { supabase } from '../../lib/supabase'
@@ -133,21 +132,20 @@ function CourtsSection(p: TabProps) {
 function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null> }) {
   const t = useT()
   const { run, check, toast } = useDb(p)
-  const [f, setF] = useState({ player1: '', player2: '', seed: '' })
-  const [edit, setEdit] = useState<{ id: string; player1: string; player2: string; seed: string } | null>(null)
+  const [f, setF] = useState({ player1: '', player2: '' })
+  const [edit, setEdit] = useState<{ id: string; player1: string; player2: string } | null>(null)
   const [paste, setPaste] = useState('')
   const parsed = paste.trim() ? parseTeamsTsv(paste) : null
   const rr = p.data.stages.find(s => s.kind === 'round_robin')
   const saveEdit = () => {
     if (!edit) return
-    const player1 = edit.player1.trim(), player2 = edit.player2.trim(), seed = edit.seed.trim()
+    const player1 = edit.player1.trim(), player2 = edit.player2.trim()
     if (!player1 || !player2) return toast.error(t('errPlayersRequired'))
-    if (seed && !Number.isInteger(Number(seed))) return toast.error(t('errBadSeed'))
-    run(async () => check(await supabase.from('teams').update({ player1, player2, seed: seed ? Number(seed) : null }).eq('id', edit.id)), t('msgTeamUpdated'))
+    run(async () => check(await supabase.from('teams').update({ player1, player2 }).eq('id', edit.id)), t('msgTeamUpdated'))
       .then(ok => ok && setEdit(null))
   }
   const stageGroups = p.data.groups.filter(g => g.stage_id === rr?.id)
-  const insert = (rows: { player1: string; player2: string; seed: number | null }[]) =>
+  const insert = (rows: { player1: string; player2: string }[]) =>
     run(async () => check(await supabase.from('teams').insert(rows.map(r => ({ ...r, name: '', tournament_id: p.tid })))),
       rows.length === 1 ? t('msgTeamAdded') : t('msgTeamsImported', { n: rows.length }))
 
@@ -155,12 +153,11 @@ function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null>
     <Section step={3} title={t('teams')} desc={t('setupTeamsDesc')}>
       <form className="mb-4 flex flex-wrap gap-2" onSubmit={e => {
         e.preventDefault()
-        insert([{ player1: f.player1, player2: f.player2, seed: f.seed ? Number(f.seed) : null }])
-          .then(ok => ok && setF({ player1: '', player2: '', seed: '' }))
+        insert([{ player1: f.player1, player2: f.player2 }])
+          .then(ok => ok && setF({ player1: '', player2: '' }))
       }}>
         <input className={inp} required placeholder={t('player1')} value={f.player1} onChange={e => setF({ ...f, player1: e.target.value })} />
         <input className={inp} required placeholder={t('player2')} value={f.player2} onChange={e => setF({ ...f, player2: e.target.value })} />
-        <input className={`${inp} !w-24`} type="number" placeholder={t('seed')} value={f.seed} onChange={e => setF({ ...f, seed: e.target.value })} />
         <button className={primary}>{t('add')}</button>
       </form>
       <div className="mb-3">
@@ -169,13 +166,14 @@ function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null>
         {parsed && (
           <div className="text-sm">
             {t('pasteSummary', { ok: parsed.rows.length, bad: parsed.errors.length })}
+            {parsed.header && <div className="text-ink-500">{t('headerSkipped', { line: parsed.header.replace(/\t+/g, ' | ') })}</div>}
             {parsed.errors.map(er => <div key={er.line} className="text-live">{er.line}: {er.text}</div>)}
             <button className={primary} disabled={!parsed.rows.length} onClick={() => insert(parsed.rows).then(ok => ok && setPaste(''))}>{t('importTeams')}</button>
           </div>
         )}
       </div>
       <table className="table-std mt-2">
-        <thead><tr><th>{t('teamCode')}</th><th>{t('player1')} – {t('player2')}</th><th>{t('seed')}</th><th>{t('groups')}</th><th /></tr></thead>
+        <thead><tr><th>{t('teamCode')}</th><th>{t('player1')} – {t('player2')}</th><th>{t('groups')}</th><th /></tr></thead>
         <tbody>
           {p.data.teams.map(tm => edit?.id === tm.id ? (
             <tr key={tm.id}>
@@ -186,7 +184,6 @@ function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null>
                   <input className={inp} placeholder={t('player2')} value={edit.player2} onChange={e => setEdit({ ...edit, player2: e.target.value })} />
                 </div>
               </td>
-              <td><input className={`${inp} !w-20`} type="number" value={edit.seed} onChange={e => setEdit({ ...edit, seed: e.target.value })} /></td>
               <td />
               <td className="whitespace-nowrap">
                 <button className={primary} onClick={saveEdit}>{t('save')}</button>{' '}
@@ -195,7 +192,7 @@ function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null>
             </tr>
           ) : (
             <tr key={tm.id}>
-              <td className="font-semibold">{tm.name}</td><td>{tm.player1} – {tm.player2}</td><td>{tm.seed ?? ''}</td>
+              <td className="font-semibold">{tm.name}</td><td>{tm.player1} – {tm.player2}</td>
               <td>
                 <select className={inp} value={tm.group_id ?? ''} onChange={e => p.moveRef.current?.move(tm.id, e.target.value)}>
                   <option value="">—</option>
@@ -203,7 +200,7 @@ function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null>
                 </select>
               </td>
               <td className="whitespace-nowrap">
-                <button className={btn} onClick={() => setEdit({ id: tm.id, player1: tm.player1, player2: tm.player2, seed: tm.seed === null ? '' : String(tm.seed) })}>{t('edit')}</button>{' '}
+                <button className={btn} onClick={() => setEdit({ id: tm.id, player1: tm.player1, player2: tm.player2 })}>{t('edit')}</button>{' '}
                 <button className={danger} onClick={() => window.confirm(t('confirmDelete')) && (p.moveRef.current?.remove(tm.id) ?? run(async () => check(await supabase.from('teams').delete().eq('id', tm.id))))}>{t('delete')}</button>
               </td>
             </tr>
@@ -313,15 +310,13 @@ function GroupsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null
   const involved = [rr.id, ...kos.map(k => k.id)]
   const started = data.matches.some(m => involved.includes(m.stage_id) && m.status !== 'scheduled')
 
-  const distribute = (random: boolean) => {
+  const distribute = () => {
     if (busy) return
     if (started) return toast.error(t('errStarted'))
     const n = Number(count)
     if (!(n >= 1) || !data.teams.length) return
     if (data.matches.some(m => involved.includes(m.stage_id)) && !window.confirm(t('confirmRegroup'))) return
-    const sorted = random ? shuffle(data.teams) : [...data.teams].sort((a, b) =>
-      (a.seed ?? 1e9) - (b.seed ?? 1e9) || a.player1.localeCompare(b.player1))
-    const split = snakeDistribute(sorted, n)
+    const split = snakeDistribute(shuffle(data.teams), n)
     guarded(async () => {
       // knockout slots reference group ids, so their placeholder matches must go too
       check(await supabase.from('matches').delete().in('stage_id', involved))
@@ -399,8 +394,7 @@ function GroupsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-ink-50 p-3">
         <label className="text-sm font-semibold text-ink-700">{t('groupCount')}</label>
         <input className={`${inp} !w-16`} aria-label={t('groupCount')} type="number" min={1} value={count} onChange={e => setCount(e.target.value)} />
-        <button className={btn} disabled={busy} onClick={() => distribute(false)}>{t('autoDistribute')}</button>
-        <button className={btn} disabled={busy} onClick={() => distribute(true)}>{t('shuffle')}</button>
+        <button className={btn} disabled={busy} onClick={() => distribute()}>{t('shuffle')}</button>
         <button className={`${primary} ml-auto`} disabled={!groups.length || busy} onClick={generate}>{t('generateMatches')}</button>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy={busy}>
@@ -451,12 +445,12 @@ function TeamList({ teams }: { teams: TabProps['data']['teams'] }) {
   return (
     <ul>{teams.map(x => (
       <li key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/plain', x.id)}
-        className="flex cursor-grab items-center gap-2 border-b border-ink-100 px-3 py-2 text-sm last:border-0 hover:bg-ink-50 active:cursor-grabbing">
-        <span className="text-ink-300" aria-hidden>⋮⋮</span>
-        {x.name && <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-ink-100 px-1.5 text-xs font-bold text-ink-700">{x.name}</span>}
-        <span className="hidden sm:inline-flex"><Avatar name={x.name || x.player1} /></span>
-        <span className="min-w-0 flex-1 truncate font-semibold">{x.player1} – {x.player2}</span>
-        {x.seed != null && <span className="rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-500">{t('seed')} {x.seed}</span>}
+        className="flex cursor-grab items-start gap-2 border-b border-ink-100 px-3 py-2 text-sm last:border-0 hover:bg-ink-50 active:cursor-grabbing">
+        <span className="pt-0.5 text-ink-300" aria-hidden>⋮⋮</span>
+        {x.name && <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-ink-100 px-1.5 text-xs font-bold text-ink-700">{x.name}</span>}
+        <span className="min-w-0 flex-1 font-semibold leading-snug break-words">
+          <span className="block">{x.player1}</span><span className="block">{x.player2}</span>
+        </span>
       </li>
     ))}</ul>
   )
