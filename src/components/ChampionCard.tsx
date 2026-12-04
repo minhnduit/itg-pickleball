@@ -11,10 +11,10 @@ export function ChampionCard({ team, stageName, size, dark = false }: { team: Te
       <Icon name="trophy" size={tv ? 64 : 32} className="shrink-0 text-gold" />
       <div className="min-w-0 flex-1">
         <div className={`font-bold uppercase tracking-wider ${tv ? 'text-2xl text-gold' : 'text-xs text-gold-600'}`}>{t('champion')} · {stageName}</div>
-        <div className={`display truncate ${tv ? 'text-5xl' : 'text-xl'}`}>{team.name}</div>
-        <div className={`truncate ${tv ? 'text-2xl text-brand-100/70' : 'text-sm text-ink-500'}`}>{team.player1} · {team.player2}</div>
+        <div className={`display truncate ${tv ? 'text-5xl' : 'text-xl'}`}>{team.name || `${team.player1} – ${team.player2}`}</div>
+        {team.name && <div className={`truncate ${tv ? 'text-2xl text-brand-100/70' : 'text-sm text-ink-500'}`}>{team.player1} – {team.player2}</div>}
       </div>
-      <Avatar name={team.name} size={tv ? 'lg' : 'md'} />
+      <Avatar name={team.name || team.player1} size={tv ? 'lg' : 'md'} />
     </div>
   )
 }

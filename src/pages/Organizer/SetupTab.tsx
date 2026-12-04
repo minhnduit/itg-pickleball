@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { SlugField } from '../../components/SlugField'
 import { absUrl, adminPath, isValidSlug, pubPath, slugify, tvPath } from '../../lib/paths'
@@ -9,6 +9,7 @@ import type { TabProps } from '../../lib/useTournamentData'
 import type { Stage, StageConfig } from '../../lib/types'
 import { groupName, scheduleGroups, shuffle, snakeDistribute } from '../../lib/roundRobin'
 import { parseTeamsTsv } from '../../lib/teamsTsv'
+import { codeUpdates, teamLabel } from '../../lib/teamCodes'
 import { computeGroupStandings } from '../../lib/standings'
 import { buildKnockout, buildFromPairs, FINAL_RULES } from '../../lib/bracket'
 import { insertBracket } from '../../lib/bracketDb'
@@ -39,6 +40,24 @@ function useDb({ reload }: TabProps) {
   }
   return { run, check, toast }
 }
+
+// Renumbers team codes from FRESH DB data; `lastId` (a just-moved team) is placed after the others.
+async function applyCodes(tid: string, stageId: string, lastId?: string) {
+  const q = await Promise.all([
+    supabase.from('teams').select('id,name,group_id').eq('tournament_id', tid).order('name'),
+    supabase.from('groups').select('id,name').eq('stage_id', stageId),
+  ])
+  for (const r of q) if (r.error) throw new Error(r.error.message)
+  const teams = (q[0].data ?? []) as { id: string; name: string; group_id: string | null }[]
+  const ordered = [...teams.filter(x => x.id !== lastId), ...teams.filter(x => x.id === lastId)]
+  for (const u of codeUpdates(ordered, (q[1].data ?? []) as { id: string; name: string }[])) {
+    const r = await supabase.from('teams').update({ name: u.name }).eq('id', u.id)
+    if (r.error) throw new Error(r.error.message)
+  }
+}
+
+type MoveFn = (teamId: string, gid: string) => void
+type GroupOps = { move: MoveFn; remove: (teamId: string) => void }
 
 function TournamentSection(p: TabProps) {
   const t = useT()
@@ -110,26 +129,34 @@ function CourtsSection(p: TabProps) {
   )
 }
 
-function TeamsSection(p: TabProps) {
+function TeamsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null> }) {
   const t = useT()
-  const { run, check } = useDb(p)
-  const [f, setF] = useState({ name: '', player1: '', player2: '', seed: '' })
+  const { run, check, toast } = useDb(p)
+  const [f, setF] = useState({ player1: '', player2: '', seed: '' })
+  const [edit, setEdit] = useState<{ id: string; player1: string; player2: string; seed: string } | null>(null)
   const [paste, setPaste] = useState('')
   const parsed = paste.trim() ? parseTeamsTsv(paste) : null
   const rr = p.data.stages.find(s => s.kind === 'round_robin')
+  const saveEdit = () => {
+    if (!edit) return
+    const player1 = edit.player1.trim(), player2 = edit.player2.trim(), seed = edit.seed.trim()
+    if (!player1 || !player2) return toast.error(t('errPlayersRequired'))
+    if (seed && !Number.isInteger(Number(seed))) return toast.error(t('errBadSeed'))
+    run(async () => check(await supabase.from('teams').update({ player1, player2, seed: seed ? Number(seed) : null }).eq('id', edit.id)), t('msgTeamUpdated'))
+      .then(ok => ok && setEdit(null))
+  }
   const stageGroups = p.data.groups.filter(g => g.stage_id === rr?.id)
-  const insert = (rows: { name: string; player1: string; player2: string; seed: number | null }[]) =>
-    run(async () => check(await supabase.from('teams').insert(rows.map(r => ({ ...r, tournament_id: p.tid })))),
+  const insert = (rows: { player1: string; player2: string; seed: number | null }[]) =>
+    run(async () => check(await supabase.from('teams').insert(rows.map(r => ({ ...r, name: '', tournament_id: p.tid })))),
       rows.length === 1 ? t('msgTeamAdded') : t('msgTeamsImported', { n: rows.length }))
 
   return (
     <Section step={3} title={t('teams')} desc={t('setupTeamsDesc')}>
       <form className="mb-4 flex flex-wrap gap-2" onSubmit={e => {
         e.preventDefault()
-        insert([{ name: f.name, player1: f.player1, player2: f.player2, seed: f.seed ? Number(f.seed) : null }])
-          .then(ok => ok && setF({ name: '', player1: '', player2: '', seed: '' }))
+        insert([{ player1: f.player1, player2: f.player2, seed: f.seed ? Number(f.seed) : null }])
+          .then(ok => ok && setF({ player1: '', player2: '', seed: '' }))
       }}>
-        <input className={inp} required placeholder={t('teamName')} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
         <input className={inp} required placeholder={t('player1')} value={f.player1} onChange={e => setF({ ...f, player1: e.target.value })} />
         <input className={inp} required placeholder={t('player2')} value={f.player2} onChange={e => setF({ ...f, player2: e.target.value })} />
         <input className={`${inp} !w-24`} type="number" placeholder={t('seed')} value={f.seed} onChange={e => setF({ ...f, seed: e.target.value })} />
@@ -147,18 +174,37 @@ function TeamsSection(p: TabProps) {
         )}
       </div>
       <table className="table-std mt-2">
+        <thead><tr><th>{t('teamCode')}</th><th>{t('player1')} – {t('player2')}</th><th>{t('seed')}</th><th>{t('groups')}</th><th /></tr></thead>
         <tbody>
-          {p.data.teams.map(tm => (
+          {p.data.teams.map(tm => edit?.id === tm.id ? (
             <tr key={tm.id}>
-              <td>{tm.seed ?? ''}</td><td>{tm.name}</td><td>{tm.player1} / {tm.player2}</td>
+              <td>{tm.name}</td>
               <td>
-                <select className={inp} value={tm.group_id ?? ''}
-                  onChange={e => run(async () => check(await supabase.from('teams').update({ group_id: e.target.value || null }).eq('id', tm.id)))}>
+                <div className="flex gap-1">
+                  <input className={inp} placeholder={t('player1')} value={edit.player1} onChange={e => setEdit({ ...edit, player1: e.target.value })} />
+                  <input className={inp} placeholder={t('player2')} value={edit.player2} onChange={e => setEdit({ ...edit, player2: e.target.value })} />
+                </div>
+              </td>
+              <td><input className={`${inp} !w-20`} type="number" value={edit.seed} onChange={e => setEdit({ ...edit, seed: e.target.value })} /></td>
+              <td />
+              <td className="whitespace-nowrap">
+                <button className={primary} onClick={saveEdit}>{t('save')}</button>{' '}
+                <button className={btn} onClick={() => setEdit(null)}>{t('cancel')}</button>
+              </td>
+            </tr>
+          ) : (
+            <tr key={tm.id}>
+              <td className="font-semibold">{tm.name}</td><td>{tm.player1} – {tm.player2}</td><td>{tm.seed ?? ''}</td>
+              <td>
+                <select className={inp} value={tm.group_id ?? ''} onChange={e => p.moveRef.current?.move(tm.id, e.target.value)}>
                   <option value="">—</option>
                   {stageGroups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
                 </select>
               </td>
-              <td><button className={danger} onClick={() => window.confirm(t('confirmDelete')) && run(async () => check(await supabase.from('teams').delete().eq('id', tm.id)))}>{t('delete')}</button></td>
+              <td className="whitespace-nowrap">
+                <button className={btn} onClick={() => setEdit({ id: tm.id, player1: tm.player1, player2: tm.player2, seed: tm.seed === null ? '' : String(tm.seed) })}>{t('edit')}</button>{' '}
+                <button className={danger} onClick={() => window.confirm(t('confirmDelete')) && (p.moveRef.current?.remove(tm.id) ?? run(async () => check(await supabase.from('teams').delete().eq('id', tm.id))))}>{t('delete')}</button>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -243,7 +289,7 @@ function StagesSection(p: TabProps) {
   )
 }
 
-function GroupsSection(p: TabProps) {
+function GroupsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null> }) {
   const t = useT()
   const { run, check, toast } = useDb(p)
   const { data } = p
@@ -273,7 +319,7 @@ function GroupsSection(p: TabProps) {
     if (!(n >= 1) || !data.teams.length) return
     if (data.matches.some(m => involved.includes(m.stage_id)) && !window.confirm(t('confirmRegroup'))) return
     const sorted = random ? shuffle(data.teams) : [...data.teams].sort((a, b) =>
-      (a.seed ?? 1e9) - (b.seed ?? 1e9) || a.name.localeCompare(b.name))
+      (a.seed ?? 1e9) - (b.seed ?? 1e9) || a.player1.localeCompare(b.player1))
     const split = snakeDistribute(sorted, n)
     guarded(async () => {
       // knockout slots reference group ids, so their placeholder matches must go too
@@ -282,7 +328,7 @@ function GroupsSection(p: TabProps) {
       const ins = check(await supabase.from('groups').insert(split.map((_, i) => ({ stage_id: rr.id, name: groupName(i), sort: i }))).select('id,sort'))
       const ids = (ins.data as { id: string; sort: number }[]).sort((a, b) => a.sort - b.sort)
       for (const [i, grp] of split.entries()) {
-        for (const tm of grp) check(await supabase.from('teams').update({ group_id: ids[i].id }).eq('id', tm.id))
+        for (const [j, tm] of grp.entries()) check(await supabase.from('teams').update({ group_id: ids[i].id, name: `${groupName(i)}${j + 1}` }).eq('id', tm.id))
       }
     }, t('msgGroupsSplit', { n: split.length }))
   }
@@ -316,15 +362,23 @@ function GroupsSection(p: TabProps) {
 
   const move = (teamId: string, gid: string) => {
     const tm = data.teams.find(x => x.id === teamId)
-    if (busy || !tm || tm.group_id === gid) return
+    if (busy || !tm || (tm.group_id ?? '') === gid) return
     if (started) return toast.error(t('errStarted'))
     const hasMatches = data.matches.some(m => m.stage_id === rr.id)
     if (hasMatches && !window.confirm(t('confirmMoveTeam'))) return
     guarded(async () => {
-      check(await supabase.from('teams').update({ group_id: gid }).eq('id', teamId))
+      check(await supabase.from('teams').update({ group_id: gid || null }).eq('id', teamId))
+      await applyCodes(p.tid, rr.id, teamId)
       if (hasMatches) await regen()
     })
   }
+
+  // codes must not change once any group match has left 'scheduled'
+  const remove = (teamId: string) => guarded(async () => {
+    check(await supabase.from('teams').delete().eq('id', teamId))
+    if (!data.matches.some(m => m.stage_id === rr.id && m.status !== 'scheduled')) await applyCodes(p.tid, rr.id)
+  })
+  p.moveRef.current = { move, remove }
 
   const setCourt = (gid: string, courtId: string) =>
     guarded(async () => {
@@ -351,7 +405,7 @@ function GroupsSection(p: TabProps) {
               {courts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <ul>{data.teams.filter(x => x.group_id === g.id).map(x => (
-              <li key={x.id} draggable className="cursor-grab" onDragStart={e => e.dataTransfer.setData('text/plain', x.id)}>{x.name}</li>
+              <li key={x.id} draggable className="cursor-grab" onDragStart={e => e.dataTransfer.setData('text/plain', x.id)}>{teamLabel(x)}</li>
             ))}</ul>
           </div>
         ))}
@@ -423,13 +477,14 @@ function AdvancementSection(p: TabProps) {
 }
 
 export default function SetupTab(p: TabProps) {
+  const moveRef = useRef<GroupOps | null>(null)
   return (
     <div className="max-w-4xl">
       <TournamentSection {...p} />
       <CourtsSection {...p} />
-      <TeamsSection {...p} />
+      <TeamsSection {...p} moveRef={moveRef} />
       <StagesSection {...p} />
-      <GroupsSection {...p} />
+      <GroupsSection {...p} moveRef={moveRef} />
       <AdvancementSection {...p} />
     </div>
   )

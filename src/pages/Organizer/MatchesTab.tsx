@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { orgConfirm, orgReopen, orgSetScore } from '../../lib/api'
-import { displayLabel, slotLabel, teamName } from '../../lib/display'
+import { displayLabel, slotLabel, teamName, teamShort } from '../../lib/display'
 import { friendlyError } from '../../lib/errors'
 import { fmtDateTime } from '../../lib/display'
 import { useLang, useT } from '../../lib/i18n'
@@ -72,7 +72,7 @@ export default function MatchesTab({ data, reload }: TabProps) {
     const id = side === 'A' ? m.team_a_id : m.team_b_id
     const done = m.status === 'finished' || m.status === 'confirmed'
     return id ? (
-      <span className={`flex items-center gap-2 ${done && m.winner === side ? 'font-bold' : ''}`}><Avatar name={teamName(data.teams, id)} />{teamName(data.teams, id)}</span>
+      <span className={`flex items-center gap-2 ${done && m.winner === side ? 'font-bold' : ''}`}><Avatar name={teamShort(data.teams, id)} />{teamName(data.teams, id)}</span>
     ) : (
       <span className="flex items-center gap-2 italic text-ink-400"><Avatar name="" placeholder />{slotLabel(side === 'A' ? m.slot_a : m.slot_b, data, t)}</span>
     )

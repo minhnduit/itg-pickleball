@@ -20,12 +20,12 @@ export function MatchRow({ m, data, tv = false, hideCourt = false }: { m: Match;
     return (
       <div className="flex items-center gap-3">
         {win ? <span aria-hidden className="h-0 w-0 border-y-[5px] border-l-[7px] border-y-transparent border-l-brand-600" /> : <span className="w-[7px]" />}
-        <Avatar name={team?.name ?? ''} placeholder={!team} size={tv ? 'md' : 'sm'} />
+        <Avatar name={team?.name || team?.player1 || ''} placeholder={!team} size={tv ? 'md' : 'sm'} />
         <div className="min-w-0 flex-1">
           {team ? (
             <>
-              <div className={`truncate ${tv ? 'text-3xl' : 'text-sm'} ${win ? 'font-bold text-ink-900' : lose ? 'font-semibold text-ink-400' : 'font-semibold'}`}>{team.name}</div>
-              <div className={`truncate ${tv ? 'text-xl' : 'text-xs'} muted`}>{team.player1} · {team.player2}</div>
+              <div className={`truncate ${tv ? 'text-3xl' : 'text-sm'} ${win ? 'font-bold text-ink-900' : lose ? 'font-semibold text-ink-400' : 'font-semibold'}`}>{team.name || `${team.player1} – ${team.player2}`}</div>
+              {team.name && <div className={`truncate ${tv ? 'text-xl' : 'text-xs'} muted`}>{team.player1} – {team.player2}</div>}
             </>
           ) : (
             <div className={`truncate italic text-ink-400 ${tv ? 'text-3xl' : 'text-sm'}`}>{slotLabel(side === 'A' ? m.slot_a : m.slot_b, data, t)}</div>

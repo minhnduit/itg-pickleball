@@ -2,6 +2,7 @@ import type { Team } from '../lib/types'
 import type { StandingRow } from '../lib/standings'
 import { useT } from '../lib/i18n'
 import { Avatar } from './Avatar'
+import { teamLabel } from '../lib/teamCodes'
 
 export function GroupTable({ rows, teams, complete, onReorder, topN, dark = false }: {
   rows: StandingRow[]; teams: Team[]; complete: boolean
@@ -39,8 +40,8 @@ export function GroupTable({ rows, teams, complete, onReorder, topN, dark = fals
               </td>
               <td className="max-w-0 w-full sm:max-w-none">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="hidden sm:inline-flex"><Avatar name={team?.name ?? ''} /></span>
-                  <span className="min-w-0 truncate font-semibold">{team?.name}</span>
+                  <span className="hidden sm:inline-flex"><Avatar name={team?.name || team?.player1 || ''} /></span>
+                  <span className="min-w-0 truncate font-semibold">{team && teamLabel(team)}</span>
                 </span>
                 <span className="mt-0.5 flex gap-1 sm:hidden">{notes}</span>
               </td>

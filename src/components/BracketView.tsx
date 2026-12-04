@@ -1,5 +1,5 @@
 import type { Group, Match, Stage, Team } from '../lib/types'
-import { displayLabel, slotLabel, teamName } from '../lib/display'
+import { displayLabel, slotLabel, teamName, teamShort } from '../lib/display'
 import { useT, type T } from '../lib/i18n'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
@@ -27,7 +27,7 @@ export function BracketView({ stage, matches, teams, groups, stages, allMatches,
     const lose = done && m.winner !== s
     return (
       <div className="flex items-center gap-2">
-        <Avatar name={id ? teamName(teams, id) : ''} placeholder={!id} />
+        <Avatar name={teamShort(teams, id)} placeholder={!id} />
         <span className={`min-w-0 flex-1 truncate ${tv ? 'text-xl' : 'text-sm'} ${id ? (win ? 'font-bold' : lose ? 'font-semibold text-ink-400' : 'font-semibold') : 'italic text-ink-400'}`}>
           {id ? teamName(teams, id) : slotLabel(s === 'A' ? m.slot_a : m.slot_b, ctx, t)}
         </span>

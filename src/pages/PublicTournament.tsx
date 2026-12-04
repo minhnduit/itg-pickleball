@@ -5,6 +5,7 @@ import { LangToggle, useLang, useT } from '../lib/i18n'
 import { useTournamentData } from '../lib/useTournamentData'
 import { fmtDate, matchesQuery } from '../lib/display'
 import { courtPath } from '../lib/paths'
+import { teamLabel } from '../lib/teamCodes'
 import { computeGroupStandings, groupComplete } from '../lib/standings'
 import { ScoreCard } from '../components/ScoreCard'
 import { GroupTable } from '../components/GroupTable'
@@ -109,7 +110,7 @@ function PublicTournament({ tid }: { tid: string }) {
                     <label className="block min-w-0"><span className="label">{t('f_team')}</span>
                       <select className="input" value={flt.team ?? ''} onChange={e => setParam('team', e.target.value)}>
                         <option value="">{t('all')}</option>
-                        {[...data.teams].sort((a, b) => a.name.localeCompare(b.name, 'vi')).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        {[...data.teams].sort((a, b) => teamLabel(a).localeCompare(teamLabel(b), 'vi')).map(x => <option key={x.id} value={x.id}>{teamLabel(x)}</option>)}
                       </select></label>
                     <label className="block min-w-0"><span className="label">{t('f_group')}</span>
                       <select className="input" value={flt.group ?? ''} onChange={e => setParam('group', e.target.value)}>

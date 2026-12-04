@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { scorePath } from '../../lib/paths'
 import { supabase } from '../../lib/supabase'
 import { orgConfirm, orgSetScore } from '../../lib/api'
-import { displayLabel, teamName } from '../../lib/display'
+import { displayLabel, teamName, teamShort } from '../../lib/display'
 import { useT } from '../../lib/i18n'
 import type { TabProps } from '../../lib/useTournamentData'
 import type { Court, Match } from '../../lib/types'
@@ -82,10 +82,11 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
         const idleMin = lastFinish ? Math.floor((now - lastFinish) / 60000) : 0
         const ov = override?.courtId === c.id && override.matchId === cur?.id ? override : null
         const row = (m: Match, side: 'A' | 'B') => {
-          const name = teamName(data.teams, side === 'A' ? m.team_a_id : m.team_b_id)
+          const tid = side === 'A' ? m.team_a_id : m.team_b_id
+          const name = teamName(data.teams, tid)
           return (
             <div className="flex items-center gap-3">
-              <Avatar name={name} size="md" />
+              <Avatar name={teamShort(data.teams, tid)} size="md" />
               <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
               {live && m.serving_team === side && <span className="h-2.5 w-2.5 rounded-full bg-gold ring-1 ring-gold-600" title={t('serving')} />}
               <span className="font-score text-4xl font-bold leading-none tnum">{side === 'A' ? m.score_a : m.score_b}</span>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Match, ResultType, Side, Stage, Team } from '../lib/types'
 import { scoreRally, scoreSpecial, scoreStart, scoreUndo, type RefAuth } from '../lib/api'
-import { displayLabel, playerName, teamName } from '../lib/display'
+import { displayLabel, playerName, teamName, teamShort } from '../lib/display'
 import { courtPositions } from '../lib/positions'
 import { useT } from '../lib/i18n'
 import { useWakeLock } from '../lib/useWakeLock'
@@ -89,9 +89,9 @@ export function ScoringPanel({ match, teams, stages, stageName, courtName, auth,
     return root(
       <div className="space-y-4 p-4">
         <div className="flex flex-col items-center gap-2 text-center">
-          <Avatar name={nameA} size="lg" /><div className="text-2xl font-bold">{nameA}</div>
+          <Avatar name={teamShort(teams, match.team_a_id)} size="lg" /><div className="text-2xl font-bold">{nameA}</div>
           <div className="label !text-ink-400">{t('vs')}</div>
-          <Avatar name={nameB} size="lg" /><div className="text-2xl font-bold">{nameB}</div>
+          <Avatar name={teamShort(teams, match.team_b_id)} size="lg" /><div className="text-2xl font-bold">{nameB}</div>
         </div>
         <div className="label !text-ink-400 pt-2">{first === null ? t('whoServesFirst') : server === null ? t('whoServesPlayer') : t('whoReceivesPlayer')}</div>
         <div className="space-y-3">

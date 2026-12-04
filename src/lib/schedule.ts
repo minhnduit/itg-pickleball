@@ -1,4 +1,5 @@
 import type { Court, Group, Match, Stage, Team } from './types'
+import { teamLabel } from './teamCodes'
 import type { T } from './i18n'
 import { sortMatches } from './useTournamentData'
 
@@ -30,8 +31,8 @@ export function sectionize(
     out = [...bySort(d.courts).map(c => mk(c.id, c.name, ms.filter(m => m.court_id === c.id))),
       mk('none', t('sec_noCourt'), ms.filter(m => !m.court_id || !d.courts.some(c => c.id === m.court_id)))]
   } else if (by === 'team') {
-    out = [...d.teams].filter(x => !teamFilter || x.id === teamFilter).sort((a, b) => a.name.localeCompare(b.name, 'vi'))
-      .map(x => mk(x.id, x.name, ms.filter(m => m.team_a_id === x.id || m.team_b_id === x.id)))
+    out = [...d.teams].filter(x => !teamFilter || x.id === teamFilter).sort((a, b) => teamLabel(a).localeCompare(teamLabel(b), 'vi'))
+      .map(x => mk(x.id, teamLabel(x), ms.filter(m => m.team_a_id === x.id || m.team_b_id === x.id)))
   } else {
     const rr = d.stages.find(s => s.kind === 'round_robin')
     const stageIds = new Set(d.stages.filter(s => s.kind === 'knockout').map(s => s.id))

@@ -1,8 +1,18 @@
 import type { Group, Match, Stage, Team } from './types'
 import type { T } from './i18n'
+import { teamLabel } from './teamCodes'
 
 export const playerName = (team: Team | undefined, n: 1 | 2) => (n === 1 ? team?.player1 : team?.player2) ?? '—'
-export const teamName = (teams: Team[], id: string | null) => teams.find(x => x.id === id)?.name ?? '—'
+export const teamName = (teams: Team[], id: string | null) => {
+  const tm = teams.find(x => x.id === id)
+  return tm ? teamLabel(tm) : '—'
+}
+
+// short text for avatars: the team code, else the players
+export const teamShort = (teams: Team[], id: string | null) => {
+  const tm = teams.find(x => x.id === id)
+  return tm ? tm.name || `${tm.player1} ${tm.player2}` : ''
+}
 
 export function displayLabel(m: Pick<Match, 'label' | 'stage_id'>, stages: Stage[]): string {
   const st = stages.find(s => s.id === m.stage_id)
