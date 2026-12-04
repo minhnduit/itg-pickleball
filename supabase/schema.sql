@@ -101,6 +101,10 @@ create table public.matches (
   serving_team   text check (serving_team in ('A', 'B')),
   server_number  smallint check (server_number in (1, 2)),
   sides_switched boolean not null default false,
+  -- doubles positions: which player (1|2) of each team stood in the RIGHT box at 0 points; which player of the serving team serves (null = legacy start)
+  a_start_right  smallint check (a_start_right in (1, 2)),
+  b_start_right  smallint check (b_start_right in (1, 2)),
+  server_player  smallint check (server_player in (1, 2)),
   winner         text check (winner in ('A', 'B')),
   started_at     timestamptz,
   finished_at    timestamptz,
@@ -125,6 +129,7 @@ create table public.match_events (
   serving_team     text,
   server_number    smallint,
   sides_switched   boolean,
+  server_player    smallint,
   created_at       timestamptz not null default now()
 );
 create index match_events_match_idx on public.match_events (match_id, id);
@@ -227,10 +232,10 @@ create or replace function public._log(m public.matches, p_kind text, p_actor te
 returns void language sql security definer set search_path = '' as $$
   insert into public.match_events
     (match_id, kind, rally_winner, undoes_event_id, actor, note,
-     score_a, score_b, serving_team, server_number, sides_switched)
+     score_a, score_b, serving_team, server_number, sides_switched, server_player)
   values
     (m.id, p_kind, p_rally_winner, p_undoes, p_actor, p_note,
-     m.score_a, m.score_b, m.serving_team, m.server_number, m.sides_switched);
+     m.score_a, m.score_b, m.serving_team, m.server_number, m.sides_switched, m.server_player);
 $$;
 
 create or replace function public._save(m public.matches)
@@ -240,6 +245,8 @@ returns public.matches language sql security definer set search_path = '' as $$
     score_a = m.score_a, score_b = m.score_b,
     serving_team = m.serving_team, server_number = m.server_number,
     sides_switched = m.sides_switched, winner = m.winner,
+    a_start_right = m.a_start_right, b_start_right = m.b_start_right,
+    server_player = m.server_player,
     started_at = m.started_at, finished_at = m.finished_at,
     updated_at = now()
   where id = m.id
@@ -279,8 +286,10 @@ end $$;
 -- Scoring (ref with key, or organizer)
 -- ---------------------------------------------------------------------
 -- Start: first serving team begins at server 2 ("0-0-2").
+drop function if exists public.score_start(bigint, text, text, text);
 create or replace function public.score_start(p_match_id bigint, p_first_serve text,
-                                              p_token text default null, p_device text default null)
+                                              p_token text default null, p_device text default null,
+                                              p_server int default null, p_receiver int default null)
 returns public.matches language plpgsql security definer set search_path = '' as $$
 declare m public.matches; v_actor text;
 begin
@@ -294,11 +303,23 @@ begin
     raise exception 'both teams must be set before starting';
   end if;
   if p_first_serve not in ('A', 'B') then raise exception 'first serve must be A or B'; end if;
+  if p_server is not null or p_receiver is not null then
+    if p_server is null or p_receiver is null or p_server not in (1, 2) or p_receiver not in (1, 2) then
+      raise exception 'server and receiver must be 1 or 2';
+    end if;
+  end if;
 
   m.status := 'live'; m.result_type := 'normal';
   m.score_a := 0; m.score_b := 0;
   m.serving_team := p_first_serve; m.server_number := 2;
   m.sides_switched := false; m.winner := null;
+  if p_server is null then
+    m.a_start_right := null; m.b_start_right := null; m.server_player := null;
+  else
+    m.a_start_right := case when p_first_serve = 'A' then p_server else p_receiver end;
+    m.b_start_right := case when p_first_serve = 'B' then p_server else p_receiver end;
+    m.server_player := p_server;
+  end if;
   m.started_at := now(); m.finished_at := null;
   m := public._save(m);
   perform public._log(m, 'start', v_actor);
@@ -322,8 +343,17 @@ begin
     if p_winner = 'A' then m.score_a := m.score_a + 1; else m.score_b := m.score_b + 1; end if;
   elsif m.server_number = 1 then
     m.server_number := 2;                         -- partner serves
+    if m.server_player is not null then m.server_player := 3 - m.server_player; end if;
   else
     m.serving_team := p_winner; m.server_number := 1;   -- side out
+    if m.server_player is not null then
+      -- first serve after side out is from the right box (parity of the new serving team's score)
+      m.server_player := case
+        when (case p_winner when 'A' then m.score_a else m.score_b end) % 2 = 0
+          then (case p_winner when 'A' then m.a_start_right else m.b_start_right end)
+        else 3 - (case p_winner when 'A' then m.a_start_right else m.b_start_right end)
+      end;
+    end if;
   end if;
 
   -- switch ends when a team first reaches half the target (6 of 11, 8 of 15)
@@ -376,6 +406,7 @@ begin
   m.score_a := prev_e.score_a; m.score_b := prev_e.score_b;
   m.serving_team := prev_e.serving_team; m.server_number := prev_e.server_number;
   m.sides_switched := prev_e.sides_switched;
+  m.server_player := prev_e.server_player;
   m.status := 'live'; m.winner := null; m.finished_at := null;
   m := public._save(m);
   perform public._log(m, 'undo', v_actor, null, last_e.id);

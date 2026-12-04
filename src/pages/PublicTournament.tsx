@@ -3,7 +3,7 @@ import { TidGate } from '../components/TidGate'
 import { Link, useSearchParams } from 'react-router-dom'
 import { LangToggle, useLang, useT } from '../lib/i18n'
 import { useTournamentData } from '../lib/useTournamentData'
-import { fmtDate, norm } from '../lib/display'
+import { fmtDate, matchesQuery } from '../lib/display'
 import { courtPath } from '../lib/paths'
 import { computeGroupStandings, groupComplete } from '../lib/standings'
 import { ScoreCard } from '../components/ScoreCard'
@@ -36,9 +36,9 @@ function PublicTournament({ tid }: { tid: string }) {
   const setParam = (k: string, v?: string) => setSp(p => { const n = new URLSearchParams(p); if (v && !(k === 'by' && v === 'order')) n.set(k, v); else n.delete(k); return n }, { replace: true })
   const hasFilter = !!(flt.court || flt.team || flt.group)
 
-  const needle = norm(q.trim())
+  const needle = q.trim()
   const myTeams = needle
-    ? data.teams.filter(x => norm(`${x.name} ${x.player1} ${x.player2}`).includes(needle)).map(x => x.id)
+    ? data.teams.filter(x => matchesQuery(`${x.name} ${x.player1} ${x.player2}`, needle)).map(x => x.id)
     : []
   const mine = data.matches.filter(m => myTeams.includes(m.team_a_id ?? '') || myTeams.includes(m.team_b_id ?? ''))
   const rr = data.stages.find(s => s.kind === 'round_robin')

@@ -1,6 +1,7 @@
 import type { Group, Match, Stage, Team } from './types'
 import type { T } from './i18n'
 
+export const playerName = (team: Team | undefined, n: 1 | 2) => (n === 1 ? team?.player1 : team?.player2) ?? '—'
 export const teamName = (teams: Team[], id: string | null) => teams.find(x => x.id === id)?.name ?? '—'
 
 export function displayLabel(m: Pick<Match, 'label' | 'stage_id'>, stages: Stage[]): string {
@@ -28,6 +29,14 @@ export function slotLabel(slot: string | null, d: { groups: Group[]; matches: Ma
 
 // case/accent-insensitive text for search
 export const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
+
+export function matchesQuery(hay: string, q: string): boolean {
+  q = q.trim()
+  if (!q) return true
+  if (norm(q) === q.toLowerCase()) return norm(hay).includes(norm(q))
+  const n = (s: string) => s.normalize('NFC').toLowerCase()
+  return n(hay).includes(n(q))
+}
 
 import type { Lang } from './i18n'
 const loc = (l: Lang) => (l === 'vi' ? 'vi-VN' : 'en-GB')

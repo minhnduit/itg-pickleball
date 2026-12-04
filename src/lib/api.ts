@@ -17,8 +17,11 @@ export async function refClaim(key: string, pin: string | null): Promise<RefClai
   if (!row) throw new Error('ref key invalid or expired')
   return row
 }
-export const scoreStart = (id: number, firstServe: Side, auth?: RefAuth) =>
-  call<Match>('score_start', { p_match_id: id, p_first_serve: firstServe, ...authArgs(auth) })
+export const scoreStart = (id: number, firstServe: Side, auth?: RefAuth, players?: { server: 1 | 2; receiver: 1 | 2 }) =>
+  call<Match>('score_start', {
+    p_match_id: id, p_first_serve: firstServe, ...authArgs(auth),
+    ...(players ? { p_server: players.server, p_receiver: players.receiver } : {}),
+  })
 export const scoreRally = (id: number, winner: Side, auth?: RefAuth) =>
   call<Match>('score_rally', { p_match_id: id, p_winner: winner, ...authArgs(auth) })
 export const scoreUndo = (id: number, auth?: RefAuth) =>

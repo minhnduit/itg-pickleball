@@ -146,7 +146,7 @@ function Tv({ tid }: { tid: string }) {
             </div>
           )}
           {view === 'upnext' && (
-            <ul className="space-y-3">
+            upNext.length === 0 ? <div className="flex h-[900px] items-center justify-center text-6xl font-bold text-brand-100/70">{t('tvNoUpNext')}</div> : <ul className="space-y-3">
               {upNext.map(m => (
                 <li key={m.id} className="flex items-center gap-6 rounded-lg border border-brand-800 bg-brand-900 px-6 py-4 text-3xl">
                   <span className="rounded bg-gold px-3 font-bold text-ink-950">{displayLabel(m, data.stages)}</span>

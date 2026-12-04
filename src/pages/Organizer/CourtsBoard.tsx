@@ -96,7 +96,7 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
           <div key={c.id} className={`card p-4 ${idle ? '!border-2 !border-gold' : ''}`}>
             <div className="mb-3 flex items-center justify-between">
               <span className="text-lg font-bold">{c.name}</span>
-              {cur ? <StatusPill status={cur.status} /> : idle && <span className="pill bg-gold text-ink-900">{t('idleFor', { min: idleMin })}</span>}
+              {cur ? <StatusPill status={cur.status} /> : idle && <span className="pill bg-gold text-ink-900">{idleMin < 1 ? t('idle') : t('idleFor', { min: idleMin })}</span>}
             </div>
             {cur ? (
               <div className="mb-3 space-y-2">

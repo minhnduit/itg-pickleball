@@ -25,12 +25,14 @@ function CourtRefs({ court, tokens, refresh }: { court: Court; tokens: RefTokenR
     r.revoked ? t('tokRevoked') : new Date(r.expires_at) < new Date() ? t('tokExpired') : r.device_id ? t('tokClaimed') : t('tokNotClaimed')
   const create = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (pin && !/^\d{4,6}$/.test(pin)) return toast.error(t('errPinFormat'))
     try {
       const key = await orgCreateRefToken(court.id, pin || null, Number(hours), label || null)
       setCreated({ key, pin }); setPin(''); setLabel(''); refresh(); toast.info(t('msgKeyCreated'))
     } catch (err) { toast.error((err as Error).message) }
   }
   const revoke = async (id: string) => {
+    if (!window.confirm(t('confirmRevoke'))) return
     try { await orgRevokeRefToken(id); refresh() } catch (err) { toast.error((err as Error).message) }
   }
 
@@ -59,7 +61,7 @@ function CourtRefs({ court, tokens, refresh }: { court: Court; tokens: RefTokenR
           </table>
         )}
         <form className="flex flex-wrap gap-2" onSubmit={create}>
-          <input className="input !w-28" inputMode="numeric" pattern="[0-9]{4,6}" placeholder={t('pinOptional')} value={pin} onChange={e => setPin(e.target.value)} />
+          <input className="input !w-28" inputMode="numeric" placeholder={t('pinOptional')} value={pin} onChange={e => setPin(e.target.value)} />
           <input className="input !w-20" type="number" min={1} value={hours} onChange={e => setHours(e.target.value)} title={t('hours')} aria-label={t('hours')} />
           <input className="input min-w-0 flex-1" placeholder={t('label')} value={label} onChange={e => setLabel(e.target.value)} />
           <button className="btn btn-primary">{t('createKey')}</button>

@@ -39,7 +39,7 @@ export default function Referee() {
     } catch (e) {
       const msg = (e as Error).message
       if (msg.includes('wrong PIN')) { setNeedPin(true); if (p) toast.error(msg) }
-      else if (isRefKeyDead(msg)) { clearRefSession(); setSession(null); setDead(true) }
+      else if (isRefKeyDead(msg)) { clearRefSession(); setSession(null); setDead(true); nav('/ref', { replace: true }) }
       else { setClaimErr(msg); toast.error(msg) }
     } finally { setBusy(false) }
   }, [nav, toast])

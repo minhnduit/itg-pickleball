@@ -10,7 +10,7 @@ import type { Stage, StageConfig } from '../../lib/types'
 import { groupName, scheduleGroups, shuffle, snakeDistribute } from '../../lib/roundRobin'
 import { parseTeamsTsv } from '../../lib/teamsTsv'
 import { computeGroupStandings } from '../../lib/standings'
-import { buildKnockout, buildFromPairs } from '../../lib/bracket'
+import { buildKnockout, buildFromPairs, FINAL_RULES } from '../../lib/bracket'
 import { insertBracket } from '../../lib/bracketDb'
 
 const inp = 'input'
@@ -132,7 +132,7 @@ function TeamsSection(p: TabProps) {
         <input className={inp} required placeholder={t('teamName')} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
         <input className={inp} required placeholder={t('player1')} value={f.player1} onChange={e => setF({ ...f, player1: e.target.value })} />
         <input className={inp} required placeholder={t('player2')} value={f.player2} onChange={e => setF({ ...f, player2: e.target.value })} />
-        <input className={`${inp} !w-20`} type="number" placeholder={t('seed')} value={f.seed} onChange={e => setF({ ...f, seed: e.target.value })} />
+        <input className={`${inp} !w-24`} type="number" placeholder={t('seed')} value={f.seed} onChange={e => setF({ ...f, seed: e.target.value })} />
         <button className={primary}>{t('add')}</button>
       </form>
       <div className="mb-3">
@@ -193,6 +193,7 @@ function StageRow({ stage, p }: { stage: Stage; p: TabProps }) {
       <span className="pill bg-ink-100 text-ink-700">{t(`kind_${stage.kind}` as const)}</span>
       {t('pointsTo')} {num('points_to')} {t('winBy')} {num('win_by')} {t('cap')} {num('cap')}
       <button className={btn} onClick={save}>{t('save')}</button>
+      {stage.kind === 'knockout' && !stage.config.plain_rules && <span className="muted text-xs">{t('ruleFinalHint', { to: FINAL_RULES.pointsTo, sw: Math.ceil(FINAL_RULES.pointsTo / 2) })}</span>}
       {stage.kind === 'round_robin' && (
         <>
           <span>{t('topN')}</span>
@@ -247,22 +248,34 @@ function GroupsSection(p: TabProps) {
   const { run, check, toast } = useDb(p)
   const { data } = p
   const rr = data.stages.find(s => s.kind === 'round_robin')
-  const groups = data.groups.filter(g => g.stage_id === rr?.id)
+  const groups = data.groups.filter(g => g.stage_id === rr?.id).sort((a, b) => a.sort - b.sort)
   const [count, setCount] = useState(String(groups.length || 2))
+  const [over, setOver] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   if (!rr) return null
+  const courts = [...data.courts].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))
+  // saved choice ('' = none) if the court still exists, else default group i -> court i % n
+  const courtOf = (gid: string): string | null => {
+    const c = rr.config.group_courts?.[gid]
+    if (c === '') return null
+    if (c && courts.some(x => x.id === c)) return c
+    const i = groups.findIndex(g => g.id === gid)
+    return courts.length ? courts[i % courts.length].id : null
+  }
   const kos = data.stages.filter(s => s.kind === 'knockout' && s.config.source_stage_id === rr.id)
   const involved = [rr.id, ...kos.map(k => k.id)]
   const started = data.matches.some(m => involved.includes(m.stage_id) && m.status !== 'scheduled')
 
   const distribute = (random: boolean) => {
+    if (busy) return
     if (started) return toast.error(t('errStarted'))
     const n = Number(count)
     if (!(n >= 1) || !data.teams.length) return
-    if (!window.confirm(t('confirmRegroup'))) return
+    if (data.matches.some(m => involved.includes(m.stage_id)) && !window.confirm(t('confirmRegroup'))) return
     const sorted = random ? shuffle(data.teams) : [...data.teams].sort((a, b) =>
       (a.seed ?? 1e9) - (b.seed ?? 1e9) || a.name.localeCompare(b.name))
     const split = snakeDistribute(sorted, n)
-    run(async () => {
+    guarded(async () => {
       // knockout slots reference group ids, so their placeholder matches must go too
       check(await supabase.from('matches').delete().in('stage_id', involved))
       check(await supabase.from('groups').delete().eq('stage_id', rr.id))
@@ -274,37 +287,76 @@ function GroupsSection(p: TabProps) {
     }, t('msgGroupsSplit', { n: split.length }))
   }
 
+  // serialize group actions; props can be stale while a previous action is still reloading
+  const guarded = async (fn: () => PromiseLike<unknown>, ok?: string) => {
+    if (busy) return
+    setBusy(true)
+    try { await run(fn, ok) } finally { setBusy(false) }
+  }
+
+  const regen = async () => {
+    // membership is read fresh from the DB, never from props
+    const teams = (check(await supabase.from('teams').select('id,group_id').eq('tournament_id', p.tid)).data ?? []) as { id: string; group_id: string | null }[]
+    const sched = scheduleGroups(groups.map(g => ({ groupId: g.id, teamIds: teams.filter(x => x.group_id === g.id).map(x => x.id) })))
+    check(await supabase.from('matches').delete().eq('stage_id', rr.id))
+    check(await supabase.from('matches').insert(sched.map(s => ({
+      tournament_id: p.tid, stage_id: rr.id, group_id: s.groupId, round: s.round, position: s.position, label: s.label,
+      queue_order: s.queueOrder, team_a_id: s.teamA, team_b_id: s.teamB, court_id: courtOf(s.groupId),
+    }))))
+    return sched.length
+  }
+
   const generate = () => {
+    if (busy) return
     if (data.matches.some(m => m.stage_id === rr.id && m.status !== 'scheduled')) return toast.error(t('errStarted'))
     const existing = data.matches.some(m => m.stage_id === rr.id)
     if (existing && !window.confirm(t('confirmRegenerate'))) return
-    const sched = scheduleGroups(groups.map(g => ({ groupId: g.id, teamIds: data.teams.filter(x => x.group_id === g.id).map(x => x.id) })))
-    run(async () => {
-      check(await supabase.from('matches').delete().eq('stage_id', rr.id))
-      check(await supabase.from('matches').insert(sched.map(s => ({
-        tournament_id: p.tid, stage_id: rr.id, group_id: s.groupId, round: s.round, position: s.position, label: s.label,
-        queue_order: s.queueOrder, team_a_id: s.teamA, team_b_id: s.teamB,
-      }))))
-    }, t('msgMatchesCreated', { n: sched.length }))
+    guarded(async () => toast.info(t('msgMatchesCreated', { n: await regen() })))
   }
+
+  const move = (teamId: string, gid: string) => {
+    const tm = data.teams.find(x => x.id === teamId)
+    if (busy || !tm || tm.group_id === gid) return
+    if (started) return toast.error(t('errStarted'))
+    const hasMatches = data.matches.some(m => m.stage_id === rr.id)
+    if (hasMatches && !window.confirm(t('confirmMoveTeam'))) return
+    guarded(async () => {
+      check(await supabase.from('teams').update({ group_id: gid }).eq('id', teamId))
+      if (hasMatches) await regen()
+    })
+  }
+
+  const setCourt = (gid: string, courtId: string) =>
+    guarded(async () => {
+      check(await supabase.from('stages').update({ config: { ...rr.config, group_courts: { ...rr.config.group_courts, [gid]: courtId } } }).eq('id', rr.id))
+      check(await supabase.from('matches').update({ court_id: courtId || null }).eq('group_id', gid).eq('status', 'scheduled'))
+    })
 
   return (
     <Section step={5} title={t('groupsMatches')} desc={t('setupGroupsDesc')}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input className={`${inp} !w-16`} type="number" min={1} value={count} onChange={e => setCount(e.target.value)} />
-        <button className={btn} onClick={() => distribute(false)}>{t('autoDistribute')}</button>
-        <button className={btn} onClick={() => distribute(true)}>{t('shuffle')}</button>
-        <button className={primary} disabled={!groups.length} onClick={generate}>{t('generateMatches')}</button>
+        <button className={btn} disabled={busy} onClick={() => distribute(false)}>{t('autoDistribute')}</button>
+        <button className={btn} disabled={busy} onClick={() => distribute(true)}>{t('shuffle')}</button>
+        <button className={primary} disabled={!groups.length || busy} onClick={generate}>{t('generateMatches')}</button>
       </div>
       <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         {groups.map(g => (
-          <div key={g.id} className="rounded-md bg-ink-50 p-3">
+          <div key={g.id} className={`rounded-md p-3 ${over === g.id ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-ink-50'}`}
+            onDragOver={e => { e.preventDefault(); setOver(g.id) }} onDragLeave={() => setOver(o => (o === g.id ? null : o))}
+            onDrop={e => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData('text/plain'), g.id) }}>
             <b>{t('groupN', { name: g.name })}</b>
-            {/* shortcut: select instead of drag, upgrade if organizers ask (see Teams table group select) */}
-            <ul>{data.teams.filter(x => x.group_id === g.id).map(x => <li key={x.id}>{x.name}</li>)}</ul>
+            <select className={`${inp} my-1`} aria-label={t('court')} value={courtOf(g.id) ?? ''} disabled={busy} onChange={e => setCourt(g.id, e.target.value)}>
+              <option value="">{t('noCourt')}</option>
+              {courts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <ul>{data.teams.filter(x => x.group_id === g.id).map(x => (
+              <li key={x.id} draggable className="cursor-grab" onDragStart={e => e.dataTransfer.setData('text/plain', x.id)}>{x.name}</li>
+            ))}</ul>
           </div>
         ))}
       </div>
+      <p className="muted mt-2 text-xs">{t('dragHint')}</p>
     </Section>
   )
 }
@@ -355,6 +407,7 @@ function AdvancementSection(p: TabProps) {
       if (st.some(r => r.needsDecision)) return toast.error(t('errNeedsDecision'))
     }
     if (!groups.length) return toast.error(t('errNotAllConfirmed'))
+    if (!window.confirm(t('confirmCloseGroup'))) return
     run(() => build(true), t('msgGroupClosed'))
   }
 

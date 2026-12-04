@@ -10,6 +10,7 @@ export interface StageConfig {
   top_n?: number
   manual_order?: Record<string, string[]>
   closed?: boolean
+  group_courts?: Record<string, string> // group_id -> court_id ('' = no court)
   source_stage_id?: string
   rank_from?: number
   rank_to?: number | null
@@ -39,6 +40,7 @@ export interface Match {
   score_a: number; score_b: number
   serving_team: Side | null; server_number: 1 | 2 | null
   sides_switched: boolean; winner: Side | null
+  a_start_right: 1 | 2 | null; b_start_right: 1 | 2 | null; server_player: 1 | 2 | null
   started_at: string | null; finished_at: string | null; updated_at: string
 }
 export interface MatchEvent {
@@ -46,7 +48,7 @@ export interface MatchEvent {
   kind: 'start' | 'rally' | 'undo' | 'special' | 'override' | 'confirm' | 'reopen'
   rally_winner: Side | null; undoes_event_id: number | null; actor: string; note: string | null
   score_a: number | null; score_b: number | null; serving_team: string | null
-  server_number: number | null; sides_switched: boolean | null; created_at: string
+  server_number: number | null; sides_switched: boolean | null; server_player: number | null; created_at: string
 }
 export interface RefTokenRow {
   id: string; tournament_id: string; court_id: string; label: string | null

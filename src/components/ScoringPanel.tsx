@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Match, ResultType, Side, Stage, Team } from '../lib/types'
 import { scoreRally, scoreSpecial, scoreStart, scoreUndo, type RefAuth } from '../lib/api'
-import { displayLabel, teamName } from '../lib/display'
+import { displayLabel, playerName, teamName } from '../lib/display'
+import { courtPositions } from '../lib/positions'
 import { useT } from '../lib/i18n'
 import { useWakeLock } from '../lib/useWakeLock'
 import { needsSwitch } from './ScoreCard'
@@ -18,14 +19,21 @@ export function ScoringPanel({ match, teams, stages, stageName, courtName, auth,
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [special, setSpecial] = useState<Special | null>(null)
+  const [first, setFirst] = useState<Side | null>(null)
+  const [server, setServer] = useState<1 | 2 | null>(null)
+  useEffect(() => { setFirst(null); setServer(null) }, [match.id])
   useWakeLock(match.status === 'live')
 
+  const inFlight = useRef(false)
   const run = async (fn: () => Promise<Match>) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
-    try { onUpdate?.(await fn()) } catch (e) { onError((e as Error).message) } finally { setBusy(false) }
+    try { onUpdate?.(await fn()) } catch (e) { onError((e as Error).message) } finally { inFlight.current = false; setBusy(false) }
   }
   const nameA = teamName(teams, match.team_a_id), nameB = teamName(teams, match.team_b_id)
   const name = (s: Side) => (s === 'A' ? nameA : nameB)
+  const team = (s: Side) => teams.find(x => x.id === (s === 'A' ? match.team_a_id : match.team_b_id))
   const btn = 'btn !h-12 disabled:opacity-40'
   const outline = `${btn} border border-ink-700 text-white hover:bg-ink-800`
   const sideBg = (s: Side) => (s === 'A' ? 'bg-sideA active:bg-sideA-700 text-white' : 'bg-sideB active:bg-sideB-700 text-ink-950')
@@ -85,12 +93,24 @@ export function ScoringPanel({ match, teams, stages, stageName, courtName, auth,
           <div className="label !text-ink-400">{t('vs')}</div>
           <Avatar name={nameB} size="lg" /><div className="text-2xl font-bold">{nameB}</div>
         </div>
-        <div className="label !text-ink-400 pt-2">{t('whoServesFirst')}</div>
+        <div className="label !text-ink-400 pt-2">{first === null ? t('whoServesFirst') : server === null ? t('whoServesPlayer') : t('whoReceivesPlayer')}</div>
         <div className="space-y-3">
-          {(['A', 'B'] as const).map(s => (
+          {first === null && (['A', 'B'] as const).map(s => (
             <button key={s} className={`h-20 w-full rounded-lg text-xl font-bold disabled:opacity-40 ${sideBg(s)}`} disabled={busy}
-              onClick={() => run(() => scoreStart(match.id, s, auth))}>{name(s)}</button>
+              onClick={() => setFirst(s)}>{name(s)}</button>
           ))}
+          {first !== null && ([1, 2] as const).map(n => {
+            const side = server === null ? first : first === 'A' ? 'B' : 'A'
+            return (
+              <button key={n} className={`h-20 w-full rounded-lg text-xl font-bold disabled:opacity-40 ${sideBg(side)}`} disabled={busy}
+                onClick={() => (server === null ? setServer(n) : run(() => scoreStart(match.id, first, auth, { server, receiver: n })))}>
+                {playerName(team(side), n)}
+              </button>
+            )
+          })}
+          {first !== null && (
+            <button className={`${outline} w-full`} disabled={busy} onClick={() => (server === null ? setFirst(null) : setServer(null))}>{t('back')}</button>
+          )}
         </div>
         <div className="pt-2">{specialMenu}</div>
       </div>,
@@ -120,6 +140,9 @@ export function ScoringPanel({ match, teams, stages, stageName, courtName, auth,
   const servingScore = match.serving_team === 'A' ? match.score_a : match.score_b
   const receivingScore = match.serving_team === 'A' ? match.score_b : match.score_a
   const dot = (s: Side) => (match.serving_team === s ? <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-gold" /> : null)
+  const pos = courtPositions(match)
+  const boxName = (b: 'right' | 'left') => t(b === 'right' ? 'boxRight' : 'boxLeft')
+  const posLine = (s: Side) => pos && t('posLine', { right: playerName(team(s), pos.right[s]), left: playerName(team(s), (3 - pos.right[s]) as 1 | 2) })
   return root(
     <div>
       <div className="p-4 text-center">
@@ -129,6 +152,14 @@ export function ScoringPanel({ match, teams, stages, stageName, courtName, auth,
           <span>{dot('A')}{nameA} <b className="font-score text-lg text-white">{match.score_a}</b></span>
           <span>{dot('B')}{nameB} <b className="font-score text-lg text-white">{match.score_b}</b></span>
         </div>
+        {pos && (
+          <div className="mt-2 text-lg font-bold text-gold">
+            {t('serveLine', {
+              server: playerName(team(pos.server.team), pos.server.player), box: boxName(pos.server.box),
+              receiver: playerName(team(pos.receiver.team), pos.receiver.player),
+            })}
+          </div>
+        )}
         {needsSwitch(match) && (
           <div className="mt-3 rounded-lg bg-gold py-4 text-3xl font-extrabold uppercase tracking-wide text-ink-950">{t('switchSides')}</div>
         )}
@@ -139,6 +170,7 @@ export function ScoringPanel({ match, teams, stages, stageName, courtName, auth,
             className={`flex h-[42vh] flex-col items-center justify-center gap-2 rounded-xl px-2 disabled:opacity-40 ${sideBg(s)} ${match.serving_team === s ? `border-t-4 ${s === 'A' ? 'border-gold' : 'border-ink-950'}` : ''}`}>
             {match.serving_team === s && <span className={`flex items-center gap-1 text-xs font-bold uppercase ${s === 'A' ? 'text-gold' : 'text-ink-950'}`}><span className={`h-2 w-2 rounded-full ${s === 'A' ? 'bg-gold' : 'bg-ink-950'}`} />{t('serving')}</span>}
             <span className="break-words text-2xl font-bold">{name(s)}</span>
+            {pos && <span className="text-sm font-semibold">{posLine(s)}</span>}
             <span className="text-xs font-semibold uppercase tracking-wide opacity-80">{t('rallyWonShort')}</span>
           </button>
         ))}

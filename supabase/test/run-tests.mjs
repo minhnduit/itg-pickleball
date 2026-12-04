@@ -166,6 +166,33 @@ await expectError(`select org_set_score($1,0,0,'x')`, [M1.id], 'reopen it first'
 m = await one(`select * from org_reopen_match($1,'dispute')`, [M1.id]);
 ok(m.status === 'finished' && (await one(`select team_a_id from matches where id=$1`, [SF.id])).team_a_id === null, 'reopen → finished, SF1 slot cleared');
 
+console.log('\nDoubles server tracking');
+await as('authenticated', U1);
+const mk = async () => (await one(`insert into matches (stage_id,group_id,team_a_id,team_b_id,court_id) values ($1,$2,$3,$4,$5) returning id`, [S, G, teams[0], teams[2], C2])).id;
+const P = await mk();
+await expectError(`select score_start($1,'A',null,null,3,1)`, [P], 'must be 1 or 2', 'p_server=3 rejected');
+await expectError(`select score_start($1,'A',null,null,1,null)`, [P], 'must be 1 or 2', 'only p_server given rejected');
+await expectError(`select score_start($1,'A',null,null,null,2)`, [P], 'must be 1 or 2', 'only p_receiver given rejected');
+// A: An(1)/Bình(2) serves with An; B: Chi(1)/Dũng(2) receives with Chi
+m = await one(`select * from score_start($1,'A',null,null,1,1)`, [P]);
+const ps = (x) => `${x.score_a}-${x.score_b} ${x.serving_team}${x.server_number} p${x.server_player}`;
+ok(m.a_start_right === 1 && m.b_start_right === 1 && m.server_player === 1 && ps(m) === '0-0 A2 p1', `start with players → ${ps(m)}`);
+const PR = async (w) => one(`select * from score_rally($1,$2)`, [P, w]);
+m = await PR('A'); ok(ps(m) === '1-0 A2 p1', `A wins → ${ps(m)}`);
+m = await PR('B'); ok(ps(m) === '1-0 B1 p1', `B wins (side out) → Chi serves ${ps(m)}`);
+m = await PR('B'); ok(ps(m) === '1-1 B1 p1', `B wins → Chi serves ${ps(m)}`);
+m = await PR('A'); ok(ps(m) === '1-1 B2 p2', `A wins → Dũng serves ${ps(m)}`);
+m = await PR('A'); ok(ps(m) === '1-1 A1 p2', `A wins (side out) → Bình serves ${ps(m)}`);
+m = await one(`select * from score_undo($1)`, [P]); ok(ps(m) === '1-1 B2 p2', `undo restores server_player → ${ps(m)}`);
+m = await one(`select * from score_undo($1)`, [P]); ok(ps(m) === '1-1 B1 p1', `undo again → ${ps(m)}`);
+await expectError(`update matches set server_player = 2 where id=$1`, [P], 'permission denied', 'organizer cannot write server_player');
+await expectError(`update matches set a_start_right = 2 where id=$1`, [P], 'permission denied', 'organizer cannot write a_start_right');
+const L = await mk();
+m = await one(`select * from score_start($1,'B')`, [L]);
+ok(m.a_start_right === null && m.b_start_right === null && m.server_player === null, 'legacy start → positions null');
+m = await one(`select * from score_rally($1,'A')`, [L]); m = await one(`select * from score_rally($1,'B')`, [L]);
+ok(m.server_player === null && m.serving_team === 'A' && m.server_number === 2, 'legacy rallies keep server_player null');
+
 console.log('\nForfeit + revoke');
 const M3 = (await one(`insert into matches (stage_id,group_id,team_a_id,team_b_id,court_id) values ($1,$2,$3,$4,$5) returning id`, [S, G, teams[1], teams[2], C1])).id;
 await as('anon');

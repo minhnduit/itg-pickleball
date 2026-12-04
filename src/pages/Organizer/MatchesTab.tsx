@@ -47,12 +47,18 @@ export default function MatchesTab({ data, reload }: TabProps) {
   })
   const reopen = (m: Match) => {
     const reason = window.prompt(t('reason'))
-    if (reason) attempt(() => orgReopen(m.id, reason))
+    if (reason === null) return
+    if (reason.trim() === '') return toast.error(t('errReasonRequired'))
+    attempt(() => orgReopen(m.id, reason.trim()))
   }
   const confirmAll = async () => {
-    for (const m of rows.filter(x => x.status === 'finished')) {
-      try { await orgConfirm(m.id) } catch (e) { toast.error(`${displayLabel(m, data.stages)}: ${friendlyError((e as Error).message, t)}`) }
+    const todo = rows.filter(x => x.status === 'finished')
+    if (todo.length === 0 || !window.confirm(t('confirmAllPrompt', { n: todo.length }))) return
+    let ok = 0
+    for (const m of todo) {
+      try { await orgConfirm(m.id); ok++ } catch (e) { toast.error(`${displayLabel(m, data.stages)}: ${friendlyError((e as Error).message, t)}`) }
     }
+    if (ok) toast.info(t('msgConfirmedN', { n: ok }))
     reload()
   }
   const toggleLog = async (id: number) => {
@@ -110,7 +116,7 @@ export default function MatchesTab({ data, reload }: TabProps) {
                   <td className="font-score text-lg font-bold">{m.score_a}–{m.score_b}</td>
                   <td>
                     <div className="flex flex-wrap gap-1">
-                      {m.status === 'scheduled' && <button className="btn btn-secondary btn-sm" onClick={() => update(m.id, { status: 'called' })}>{t('call')}</button>}
+                      {m.status === 'scheduled' && m.team_a_id && m.team_b_id && <button className="btn btn-secondary btn-sm" onClick={() => update(m.id, { status: 'called' })}>{t('call')}</button>}
                       {m.status === 'scheduled' && <>
                         <button className="btn btn-ghost btn-sm" title={t('moveUp')} aria-label={t('moveUp')} disabled={busy} onClick={() => move(m.id, 'up')}>↑</button>
                         <button className="btn btn-ghost btn-sm" title={t('moveDown')} aria-label={t('moveDown')} disabled={busy} onClick={() => move(m.id, 'down')}>↓</button>
@@ -120,7 +126,7 @@ export default function MatchesTab({ data, reload }: TabProps) {
                       {m.status === 'called' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => update(m.id, { status: 'scheduled' }, 'called')}>{t('uncall')}</button>}
                       {m.status === 'finished' && <button className="btn btn-primary btn-sm" onClick={() => attempt(() => orgConfirm(m.id))}>{t('confirm')}</button>}
                       {m.status === 'confirmed' && <button className="btn btn-secondary btn-sm" onClick={() => reopen(m)}>{t('reopen')}</button>}
-                      {m.status !== 'scheduled' && <button className="btn btn-ghost btn-sm" onClick={() => setOv(ov?.id === m.id ? null : { id: m.id, a: String(m.score_a), b: String(m.score_b), reason: '' })}>{t('override')}</button>}
+                      {(m.status !== 'scheduled' || (m.team_a_id && m.team_b_id)) && <button className="btn btn-ghost btn-sm" onClick={() => setOv(ov?.id === m.id ? null : { id: m.id, a: String(m.score_a), b: String(m.score_b), reason: '' })}>{t('override')}</button>}
                       <button className="btn btn-ghost btn-sm" onClick={() => toggleLog(m.id)}>{t('log')}</button>
                     </div>
                   </td>
