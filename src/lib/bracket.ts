@@ -1,5 +1,5 @@
 import type { StandingRow } from './standings'
-import type { Match, Stage } from './types'
+import type { Match, Stage, StageConfig } from './types'
 
 export type Entry = { slot: string; teamId: string | null; groupId: string }
 export type BSide = { kind: 'entry'; slot: string } | { kind: 'winner'; key: string }
@@ -33,11 +33,22 @@ export function previewEntries(groups: { groupId: string; size: number }[], rank
     t.map(({ rank, groupIdx }) => ({ slot: `G:${groups[groupIdx].groupId}:${rank}`, teamId: null, groupId: groups[groupIdx].groupId })))
 }
 
+type Ranked = { rank: number; groupIdx: number; row: StandingRow }
+// same-rank comparison across groups: wins, diff, points scored, then group order
+const byStrength = (x: Ranked, y: Ranked) =>
+  y.row.wins - x.row.wins || y.row.diff - x.row.diff || y.row.pointsFor - x.row.pointsFor || x.groupIdx - y.groupIdx
+
+// teamIds holding `rank` in their group, strongest first
+export function crossRank(groups: { groupId: string; rows: StandingRow[] }[], rank: number): string[] {
+  return groups.map((g, groupIdx) => ({ rank, groupIdx, row: g.rows[rank - 1] })).filter(x => x.row)
+    .sort(byStrength).map(x => x.row.teamId)
+}
+
 export function seedQualifiers(groups: { groupId: string; rows: StandingRow[] }[], rankFrom: number, rankTo: number | null): Entry[] {
   const sized = groups.map(g => ({ groupId: g.groupId, size: g.rows.length }))
   return tiers(sized, rankFrom, rankTo).flatMap(t =>
     t.map(({ rank, groupIdx }) => ({ rank, groupIdx, row: groups[groupIdx].rows[rank - 1] }))
-      .sort((x, y) => y.row.wins - x.row.wins || y.row.diff - x.row.diff || y.row.pointsFor - x.row.pointsFor || x.groupIdx - y.groupIdx)
+      .sort(byStrength)
       .map(({ rank, groupIdx, row }) => ({ slot: `G:${groups[groupIdx].groupId}:${rank}`, teamId: row.teamId, groupId: groups[groupIdx].groupId })))
 }
 
@@ -160,6 +171,85 @@ export function buildKnockout(
     }
   }
   return out.sort((x, y) => x.round - y.round || x.position - y.position)
+}
+
+// Fixed round-1 pairings from stage config (see StageConfig.pairs). Throws Error(token|reason) on a bad template.
+export function buildFromPairs(
+  cfg: StageConfig, groups: { groupId: string; name: string; ranked: (string | null)[] }[], rules: Rules,
+  rows?: { groupId: string; rows: StandingRow[] }[], rng: () => number = Math.random,
+): BracketMatch[] {
+  const pairs = cfg.pairs ?? []
+  const k = pairs.length
+  if (k < 1 || (k & (k - 1)) !== 0) throw new Error('pairs')
+  const resolve = (tok: string): { slot: string; team: string | null } => {
+    const best = /^\*(\d+)\.(\d+)$/.exec(tok)
+    if (best) {
+      const rank = Number(best[1]), n = Number(best[2])
+      if (n < 1 || groups.filter(g => g.ranked.length >= rank).length < n) throw new Error(tok)
+      return { slot: `B:${rank}:${n}`, team: rows ? crossRank(rows, rank)[n - 1] ?? null : null }
+    }
+    const m = /^(.+?)(\d+)$/.exec(tok)
+    const g = m && groups.find(x => x.name.toLowerCase() === m[1].toLowerCase())
+    if (!m || !g || Number(m[2]) < 1 || Number(m[2]) > g.ranked.length) throw new Error(tok)
+    return { slot: `G:${g.groupId}:${m[2]}`, team: g.ranked[Number(m[2]) - 1] ?? null }
+  }
+  let flat = pairs.flat().map(resolve)
+  if (pairs.some(p => p.length !== 2)) throw new Error('pairs')
+  if (cfg.draw && rows) {
+    flat = [...flat]
+    for (let i = flat.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [flat[i], flat[j]] = [flat[j], flat[i]] }
+  }
+  const rounds = Math.log2(k) + 1
+  const rule = (r: number) => (cfg.plain_rules || r < rounds - 1 ? rules : FINAL_RULES)
+  const label = (r: number, n: number) => {
+    if (r === rounds) return 'CK'
+    if (r === 1 && cfg.r1_label !== undefined) return `${cfg.r1_label}${n}`
+    if (r === rounds - 1) return `BK${n}`
+    if (r === rounds - 2) return `TK${n}`
+    return `V${2 ** (rounds - r + 1)}-${n}`
+  }
+  const pos = (j: number) => (j <= k / 2 ? 2 * (j - 1) + 1 : 2 * (j - k / 2 - 1) + 2)
+  const out: BracketMatch[] = []
+  for (let j = 1; j <= k; j++) {
+    const a = flat[2 * j - 2], b = flat[2 * j - 1]
+    out.push({
+      key: `r1p${pos(j)}`, round: 1, position: pos(j), label: label(1, j),
+      a: { kind: 'entry', slot: a.slot }, b: { kind: 'entry', slot: b.slot }, teamA: a.team, teamB: b.team, ...rule(1),
+    })
+  }
+  for (let r = 2; r <= rounds; r++) {
+    for (let p = 1; p <= k / 2 ** (r - 1); p++) {
+      out.push({
+        key: `r${r}p${p}`, round: r, position: p, label: label(r, p),
+        a: { kind: 'winner', key: `r${r - 1}p${2 * p - 1}` }, b: { kind: 'winner', key: `r${r - 1}p${2 * p}` },
+        teamA: null, teamB: null, ...rule(r),
+      })
+    }
+  }
+  return out.sort((x, y) => x.round - y.round || x.position - y.position)
+}
+
+// Organizer draw helpers on round-1 matches; slots travel with their team.
+export interface R1 { id: number; slotA: string | null; slotB: string | null; teamA: string | null; teamB: string | null }
+type Cell = { team: string | null; slot: string | null }
+const cells = (ms: R1[]): Cell[] => ms.flatMap(m => [{ team: m.teamA, slot: m.slotA }, { team: m.teamB, slot: m.slotB }])
+const fromCells = (ms: R1[], c: Cell[]): R1[] => ms.map((m, i) => ({
+  id: m.id, teamA: c[2 * i].team, slotA: c[2 * i].slot, teamB: c[2 * i + 1].team, slotB: c[2 * i + 1].slot,
+}))
+
+export function shuffleRound1(ms: R1[], rng: () => number = Math.random): R1[] {
+  const c = cells(ms)
+  for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [c[i], c[j]] = [c[j], c[i]] }
+  return fromCells(ms, c)
+}
+
+export function swapTeam(ms: R1[], matchId: number, side: 'A' | 'B', teamId: string): R1[] {
+  const c = cells(ms)
+  const to = 2 * ms.findIndex(m => m.id === matchId) + (side === 'B' ? 1 : 0)
+  const from = c.findIndex(x => x.team === teamId)
+  if (to < 0 || from < 0 || from === to) return ms
+  ;[c[to], c[from]] = [c[from], c[to]]
+  return fromCells(ms, c)
 }
 
 export function stageChampion(stage: Stage, matches: Match[]): string | null {

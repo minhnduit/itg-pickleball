@@ -10,7 +10,7 @@ import type { Stage, StageConfig } from '../../lib/types'
 import { groupName, scheduleGroups, shuffle, snakeDistribute } from '../../lib/roundRobin'
 import { parseTeamsTsv } from '../../lib/teamsTsv'
 import { computeGroupStandings } from '../../lib/standings'
-import { buildKnockout } from '../../lib/bracket'
+import { buildKnockout, buildFromPairs } from '../../lib/bracket'
 import { insertBracket } from '../../lib/bracketDb'
 
 const inp = 'input'
@@ -210,12 +210,22 @@ function StagesSection(p: TabProps) {
   const [topN, setTopN] = useState('2')
   const create = () => run(async () => {
     const n = Number(topN)
-    const base = { tournament_id: p.tid, points_to: 11, win_by: 2, cap: 15 }
+    const base = { tournament_id: p.tid, points_to: 11, win_by: 1, cap: null }
     const rr = check(await supabase.from('stages').insert({ ...base, name: 'Vòng bảng', kind: 'round_robin', sort: 0, config: { top_n: n } }).select('id').single())
     const id = (rr.data as { id: string }).id
     check(await supabase.from('stages').insert([
       { ...base, name: 'Seria A', kind: 'knockout', sort: 1, config: { source_stage_id: id, rank_from: 1, rank_to: n } },
       { ...base, name: 'Seria B', kind: 'knockout', sort: 2, config: { source_stage_id: id, rank_from: n + 1, rank_to: null } },
+    ]))
+  }, t('msgStagesCreated'))
+  const createItvtg = () => run(async () => {
+    const base = { tournament_id: p.tid, points_to: 11, win_by: 1, cap: null }
+    const rr = check(await supabase.from('stages').insert({ ...base, name: 'Vòng bảng', kind: 'round_robin', sort: 0, config: {} }).select('id').single())
+    const source_stage_id = (rr.data as { id: string }).id
+    check(await supabase.from('stages').insert([
+      { ...base, name: 'Seria A', kind: 'knockout', sort: 1, config: { source_stage_id, pairs: [['A1', 'E1'], ['B1', '*2.1'], ['C1', '*2.2'], ['D1', '*2.3']] } },
+      { ...base, name: 'Seria B', kind: 'knockout', sort: 2, config: { source_stage_id, pairs: [['*2.4', 'A3'], ['*2.5', 'B3'], ['C3', 'D3'], ['E3', '*4.1']] } },
+      { ...base, name: 'Play-off', kind: 'knockout', sort: 3, config: { source_stage_id, pairs: [['*4.2', '*4.3'], ['*4.4', '*4.5']], draw: true, plain_rules: true, r1_label: '' } },
     ]))
   }, t('msgStagesCreated'))
   return (
@@ -225,6 +235,7 @@ function StagesSection(p: TabProps) {
           <span>{t('topN')}</span>
           <input className={`${inp} !w-16`} type="number" min={1} value={topN} onChange={e => setTopN(e.target.value)} />
           <button className={primary} onClick={create}>{t('createDefaultStages')}</button>
+          <button className={primary} onClick={createItvtg}>{t('presetItvtg')}</button>
         </div>
       ) : p.data.stages.map(s => <StageRow key={s.id} stage={s} p={p} />)}
     </Section>
@@ -319,13 +330,18 @@ function AdvancementSection(p: TabProps) {
       return { g, ids, ms, standings: computeGroupStandings(ids, ms, rr.config.manual_order?.[g.id]) }
     })
     if (data.matches.some(m => kos.some(k => k.id === m.stage_id) && m.status !== 'scheduled')) throw new Error(t('errStarted'))
-    for (const k of kos) {
-      check(await supabase.from('matches').delete().eq('stage_id', k.id))
+    // build every bracket first so a bad template throws before anything is deleted
+    const built = kos.map(k => {
       const from = k.config.rank_from ?? 1, to = k.config.rank_to ?? null
-      const bracket = buildKnockout(
-        rows.map(r => ({ groupId: r.g.id, ranked: closing ? r.standings.map(x => x.teamId) : r.ids.map(() => null) })),
-        from, to, { pointsTo: k.points_to, winBy: k.win_by, cap: k.cap },
-        closing ? rows.map(r => ({ groupId: r.g.id, rows: r.standings })) : undefined)
+      const gs = rows.map(r => ({ groupId: r.g.id, name: r.g.name, ranked: closing ? r.standings.map(x => x.teamId) : r.ids.map(() => null) }))
+      const rules = { pointsTo: k.points_to, winBy: k.win_by, cap: k.cap }
+      const standRows = closing ? rows.map(r => ({ groupId: r.g.id, rows: r.standings })) : undefined
+      try {
+        return { k, bracket: k.config.pairs ? buildFromPairs(k.config, gs, rules, standRows) : buildKnockout(gs, from, to, rules, standRows) }
+      } catch (e) { throw new Error(t('errBadTemplate', { token: (e as Error).message })) }
+    })
+    for (const { k, bracket } of built) {
+      check(await supabase.from('matches').delete().eq('stage_id', k.id))
       await insertBracket(p.tid, k.id, bracket, await maxQueue())
     }
     if (closing) check(await supabase.from('stages').update({ config: { ...rr.config, closed: true } }).eq('id', rr.id))

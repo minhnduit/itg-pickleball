@@ -13,6 +13,11 @@ export interface StageConfig {
   source_stage_id?: string
   rank_from?: number
   rank_to?: number | null
+  // fixed round-1 pairings in match order; token "A1" (group name + rank) or "*2.1" (k-th best of that rank across groups)
+  pairs?: string[][]
+  draw?: boolean // shuffle round-1 entries randomly when the group stage closes
+  plain_rules?: boolean // every round uses the stage's own rules (no 15-point semi/final)
+  r1_label?: string // round-1 label prefix, e.g. '' -> "1","2"
 }
 export interface Stage {
   id: string; tournament_id: string; name: string; kind: 'round_robin' | 'knockout'; sort: number

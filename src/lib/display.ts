@@ -13,9 +13,10 @@ export function displayLabel(m: Pick<Match, 'label' | 'stage_id'>, stages: Stage
 export function slotLabel(slot: string | null, d: { groups: Group[]; matches: Match[]; stages: Stage[] }, t: T): string {
   if (!slot) return '—'
   const [kind, a, b] = slot.split(':')
+  const rankOf = (n: number) => (n >= 1 && n <= 4 ? t(`rank_${n}` as 'rank_1') : t('rankN', { n }))
+  if (kind === 'B') return b === '1' ? t('slotBest', { rank: rankOf(Number(a)) }) : t('slotBestK', { rank: rankOf(Number(a)), k: b })
   if (kind === 'G') {
-    const n = Number(b)
-    const rank = n >= 1 && n <= 4 ? t(`rank_${n}` as 'rank_1') : t('rankN', { n })
+    const rank = rankOf(Number(b))
     return t('slotGroupRank', { group: d.groups.find(g => g.id === a)?.name ?? '?', rank })
   }
   if (kind === 'W') {

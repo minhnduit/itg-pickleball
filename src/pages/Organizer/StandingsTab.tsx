@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useT } from '../../lib/i18n'
 import { useToast } from '../../components/Toast'
 import { GroupTable } from '../../components/GroupTable'
+import { DrawPanel } from './DrawPanel'
 import { BracketView } from '../../components/BracketView'
 import { computeGroupStandings, groupComplete } from '../../lib/standings'
 import type { TabProps } from '../../lib/useTournamentData'
@@ -61,6 +62,7 @@ export default function StandingsTab({ data, reload }: TabProps) {
           <div key={s.id}>
             <h3 className="section-title mb-2">{s.name}</h3>
             <BracketView stage={s} matches={data.matches} allMatches={data.matches} teams={data.teams} groups={data.groups} stages={data.stages} />
+            <DrawPanel stage={s} matches={data.matches} teams={data.teams} stages={data.stages} reload={reload} />
           </div>
         ))}
       </div>

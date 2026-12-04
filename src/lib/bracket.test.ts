@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildBracket, stageChampion, buildKnockout, seedPositions, seedQualifiers, type Entry } from './bracket'
+import { buildBracket, stageChampion, buildKnockout, buildFromPairs, crossRank, type R1, shuffleRound1, swapTeam, FINAL_RULES, seedPositions, seedQualifiers, type Entry } from './bracket'
 import type { StandingRow } from './standings'
 import type { Match, Stage } from './types'
 
@@ -145,4 +145,83 @@ describe('stageChampion', () => {
   it('confirmed final -> winner', () => expect(stageChampion(st, [m(1, 'confirmed', 'A'), m(2, 'confirmed', 'B')])).toBe('b'))
   it('finished but not confirmed -> null', () => expect(stageChampion(st, [m(2, 'finished', 'A')])).toBeNull())
   it('no matches -> null', () => expect(stageChampion(st, [])).toBeNull())
+})
+
+// ITVTG: 5 groups of 4
+const names = ['A', 'B', 'C', 'D', 'E']
+const row = (teamId: string, wins: number, diff: number, pointsFor: number) => ({ teamId, wins, diff, pointsFor } as StandingRow)
+// group i, rank r -> team `${name}${r}`; group strength decreases with index so best-of-rank order is A..E
+const st = names.map((n, i) => ({ groupId: `g${n}`, rows: [1, 2, 3, 4].map(r => row(`${n}${r}`, 3 - r + 1, 10 - i, 50)) }))
+const grps = (closing: boolean) => names.map(n => ({ groupId: `g${n}`, name: n, ranked: closing ? [1, 2, 3, 4].map(r => `${n}${r}`) : [null, null, null, null] }))
+const r11 = { pointsTo: 11, winBy: 1, cap: null }
+const A = { pairs: [['A1', 'E1'], ['B1', '*2.1'], ['C1', '*2.2'], ['D1', '*2.3']] }
+const B = { pairs: [['*2.4', 'A3'], ['*2.5', 'B3'], ['C3', 'D3'], ['E3', '*4.1']] }
+const PO = { pairs: [['*4.2', '*4.3'], ['*4.4', '*4.5']], draw: true, plain_rules: true, r1_label: '' }
+
+describe('buildFromPairs ITVTG', () => {
+  it('Seria A', () => {
+    const b = buildFromPairs(A, grps(true), r11, st)
+    const by = (l: string) => b.find(m => m.label === l)!
+    expect([by('TK1').teamA, by('TK1').teamB]).toEqual(['A1', 'E1'])
+    expect([by('TK2').teamA, by('TK2').teamB]).toEqual(['B1', 'A2'])
+    expect([by('TK3').teamA, by('TK3').teamB]).toEqual(['C1', 'B2'])
+    expect([by('TK4').teamA, by('TK4').teamB]).toEqual(['D1', 'C2'])
+    const key = (l: string) => by(l).key
+    expect([by('BK1').a, by('BK1').b]).toEqual([{ kind: 'winner', key: key('TK1') }, { kind: 'winner', key: key('TK3') }])
+    expect([by('BK2').a, by('BK2').b]).toEqual([{ kind: 'winner', key: key('TK2') }, { kind: 'winner', key: key('TK4') }])
+    expect(b.map(m => m.label).sort()).toEqual(['BK1', 'BK2', 'CK', 'TK1', 'TK2', 'TK3', 'TK4'])
+    for (const m of b) expect({ pointsTo: m.pointsTo, winBy: m.winBy, cap: m.cap }).toEqual(m.label.startsWith('TK') ? r11 : FINAL_RULES)
+  })
+  it('Seria B', () => {
+    const b = buildFromPairs(B, grps(true), r11, st)
+    const by = (l: string) => b.find(m => m.label === l)!
+    expect([by('TK1').teamA, by('TK1').teamB]).toEqual(['D2', 'A3'])
+    expect([by('TK4').teamA, by('TK4').teamB]).toEqual(['E3', 'A4'])
+  })
+  it('preview has placeholders and no teams', () => {
+    const b = buildFromPairs(PO, grps(false), r11)
+    expect(b[0].a).toEqual({ kind: 'entry', slot: 'B:4:2' })
+    expect(b.filter(m => m.round === 1).every(m => m.teamA === null && m.teamB === null)).toBe(true)
+  })
+  it('play-off draw keeps 4 teams, all 11/1/null', () => {
+    let x = 0.3
+    const b = buildFromPairs(PO, grps(true), r11, st, () => (x = (x * 7 + 0.13) % 1))
+    const r1 = b.filter(m => m.round === 1)
+    expect(r1.map(m => m.label).sort()).toEqual(['1', '2'])
+    expect(r1.flatMap(m => [m.teamA, m.teamB]).sort()).toEqual(['B4', 'C4', 'D4', 'E4'])
+    expect(b.find(m => m.round === 2)!.label).toBe('CK')
+    for (const m of b) expect({ pointsTo: m.pointsTo, winBy: m.winBy, cap: m.cap }).toEqual(r11)
+  })
+  it('errors', () => {
+    expect(() => buildFromPairs({ pairs: [['Z1', 'A1'], ['B1', 'C1']] }, grps(true), r11)).toThrow('Z1')
+    expect(() => buildFromPairs({ pairs: [['A1', 'B1'], ['C1', 'D1'], ['E1', 'A2']] }, grps(true), r11)).toThrow()
+    expect(() => buildFromPairs({ pairs: [['A5', 'B1']] }, grps(true), r11)).toThrow('A5')
+  })
+})
+
+describe('crossRank', () => {
+  it('pointsFor then group order', () => {
+    const g = [
+      { groupId: 'a', rows: [row('a1', 2, 5, 30)] }, { groupId: 'b', rows: [row('b1', 2, 5, 40)] }, { groupId: 'c', rows: [row('c1', 2, 5, 40)] },
+    ]
+    expect(crossRank(g, 1)).toEqual(['b1', 'c1', 'a1'])
+  })
+})
+
+describe('round-1 draw helpers', () => {
+  const ms: R1[] = [
+    { id: 1, slotA: 's1', slotB: 's2', teamA: 't1', teamB: 't2' },
+    { id: 2, slotA: 's3', slotB: 's4', teamA: 't3', teamB: 't4' },
+  ]
+  const teams = (r: typeof ms) => r.flatMap(m => [m.teamA, m.teamB]).sort()
+  it('swapTeam moves slot with team', () => {
+    const r = swapTeam(ms, 1, 'B', 't3')
+    expect(r[0]).toEqual({ id: 1, slotA: 's1', slotB: 's3', teamA: 't1', teamB: 't3' })
+    expect(r[1]).toEqual({ id: 2, slotA: 's2', slotB: 's4', teamA: 't2', teamB: 't4' })
+  })
+  it('shuffle keeps pairs of team+slot', () => {
+    const r = shuffleRound1(ms, () => 0)
+    expect(teams(r)).toEqual(['t1', 't2', 't3', 't4'])
+    for (const m of r) expect(m.slotA).toBe(`s${m.teamA!.slice(1)}`)
+  })
 })
