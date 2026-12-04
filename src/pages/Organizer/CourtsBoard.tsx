@@ -18,6 +18,7 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
   const nav = useNavigate()
   const [now, setNow] = useState(Date.now())
   const [busy, setBusy] = useState(false)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [override, setOverride] = useState<{ courtId: string; matchId: number; a: string; b: string; reason: string } | null>(null)
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i) }, [])
 
@@ -115,25 +116,39 @@ export default function CourtsBoard({ tid, data, reload }: TabProps) {
             <div className="mb-3 rounded-md bg-ink-50 p-3 text-sm">
               <div className="label mb-1">{t('courtQueue')}</div>
               {queue.length === 0 ? '—' : (
-                <ul className="space-y-1">
-                  {queue.map(m => (
-                    <li key={m.id} className={`flex flex-wrap items-center gap-1 ${m.id === next?.id ? 'font-semibold' : ''}`}>
-                      <span className="chip">{displayLabel(m, data.stages)}</span>
-                      <span className="min-w-0 flex-1 truncate">{teamName(data.teams, m.team_a_id)} – {teamName(data.teams, m.team_b_id)}</span>
-                      <button className="btn btn-ghost btn-sm" disabled={busy} title={t('moveUp')} aria-label={t('moveUp')} onClick={() => move(m.id, 'up')}>↑</button>
-                      <button className="btn btn-ghost btn-sm" disabled={busy} title={t('moveDown')} aria-label={t('moveDown')} onClick={() => move(m.id, 'down')}>↓</button>
-                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => move(m.id, 'front')}>{t('playNext')}</button>
-                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => move(m.id, 'back')}>{t('delay')}</button>
-                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => patch(m.id, { court_id: null }, 'scheduled'))}>{t('unassign')}</button>
+                <>
+                <ul className="space-y-2">
+                  {(expanded.has(c.id) ? queue : queue.slice(0, 3)).map(m => (
+                    <li key={m.id} className={`rounded-md bg-white p-2 ring-1 ring-ink-100 ${m.id === next?.id ? 'font-semibold' : ''}`}>
+                      <div className="flex items-start gap-2">
+                        <span className="chip shrink-0">{displayLabel(m, data.stages)}</span>
+                        <div className="min-w-0 flex-1 leading-snug">
+                          <div className="break-words">{teamName(data.teams, m.team_a_id)}</div>
+                          <div className="break-words"><span className="text-xs text-ink-400">{t('vs')}</span> {teamName(data.teams, m.team_b_id)}</div>
+                        </div>
+                      </div>
+                      <div className="mt-1 flex justify-end gap-0.5">
+                        <button className="btn btn-ghost btn-sm !px-2" disabled={busy} title={t('moveUp')} aria-label={t('moveUp')} onClick={() => move(m.id, 'up')}>↑</button>
+                        <button className="btn btn-ghost btn-sm !px-2" disabled={busy} title={t('moveDown')} aria-label={t('moveDown')} onClick={() => move(m.id, 'down')}>↓</button>
+                        <button className="btn btn-ghost btn-sm !px-2" disabled={busy} title={t('playNext')} aria-label={t('playNext')} onClick={() => move(m.id, 'front')}>⤒</button>
+                        <button className="btn btn-ghost btn-sm !px-2" disabled={busy} title={t('delay')} aria-label={t('delay')} onClick={() => move(m.id, 'back')}>⤓</button>
+                        <button className="btn btn-ghost btn-sm !px-2" disabled={busy} title={t('unassign')} aria-label={t('unassign')} onClick={() => act(() => patch(m.id, { court_id: null }, 'scheduled'))}>✕</button>
+                      </div>
                     </li>
                   ))}
                 </ul>
+                {queue.length > 3 && (
+                  <button className="btn btn-ghost btn-sm mt-2 w-full" onClick={() => setExpanded(s => { const n = new Set(s); if (!n.delete(c.id)) n.add(c.id); return n })}>
+                    {expanded.has(c.id) ? t('showLess') : t('showMore', { n: queue.length - 3 })}
+                  </button>
+                )}
+                </>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button className="btn btn-primary btn-sm" disabled={!!active || (!next && !unassigned.length)}
                 onClick={() => callNext(c, !!active, next)}>{t('callNext')}</button>
-              <select className="input !h-8 !w-auto text-xs" value="" onChange={e => e.target.value && patch(Number(e.target.value), { court_id: c.id })}>
+              <select className="input !h-8 min-w-0 flex-1 basis-40 text-xs" value="" onChange={e => e.target.value && patch(Number(e.target.value), { court_id: c.id })}>
                 <option value="">{t('assignMatch')}</option>
                 {unassigned.map(m => (
                   <option key={m.id} value={m.id}>{displayLabel(m, data.stages)} {teamName(data.teams, m.team_a_id)} – {teamName(data.teams, m.team_b_id)}</option>
