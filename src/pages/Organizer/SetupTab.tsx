@@ -1,5 +1,6 @@
 import { useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { Avatar } from '../../components/Avatar'
 import { SlugField } from '../../components/SlugField'
 import { absUrl, adminPath, isValidSlug, pubPath, slugify, tvPath } from '../../lib/paths'
 import { supabase } from '../../lib/supabase'
@@ -9,7 +10,7 @@ import type { TabProps } from '../../lib/useTournamentData'
 import type { Stage, StageConfig } from '../../lib/types'
 import { groupName, scheduleGroups, shuffle, snakeDistribute } from '../../lib/roundRobin'
 import { parseTeamsTsv } from '../../lib/teamsTsv'
-import { codeUpdates, teamLabel } from '../../lib/teamCodes'
+import { codeUpdates } from '../../lib/teamCodes'
 import { computeGroupStandings } from '../../lib/standings'
 import { buildKnockout, buildFromPairs, FINAL_RULES } from '../../lib/bracket'
 import { insertBracket } from '../../lib/bracketDb'
@@ -386,32 +387,78 @@ function GroupsSection(p: TabProps & { moveRef: MutableRefObject<GroupOps | null
       check(await supabase.from('matches').update({ court_id: courtId || null }).eq('group_id', gid).eq('status', 'scheduled'))
     })
 
+  const dragProps = (gid: string) => ({
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); setOver(gid) },
+    onDragLeave: () => setOver(o => (o === gid ? null : o)),
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData('text/plain'), gid) },
+  })
+  const ungrouped = data.teams.filter(x => x.group_id === null)
+
   return (
     <Section step={5} title={t('groupsMatches')} desc={t('setupGroupsDesc')}>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <input className={`${inp} !w-16`} type="number" min={1} value={count} onChange={e => setCount(e.target.value)} />
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-ink-50 p-3">
+        <label className="text-sm font-semibold text-ink-700">{t('groupCount')}</label>
+        <input className={`${inp} !w-16`} aria-label={t('groupCount')} type="number" min={1} value={count} onChange={e => setCount(e.target.value)} />
         <button className={btn} disabled={busy} onClick={() => distribute(false)}>{t('autoDistribute')}</button>
         <button className={btn} disabled={busy} onClick={() => distribute(true)}>{t('shuffle')}</button>
-        <button className={primary} disabled={!groups.length || busy} onClick={generate}>{t('generateMatches')}</button>
+        <button className={`${primary} ml-auto`} disabled={!groups.length || busy} onClick={generate}>{t('generateMatches')}</button>
       </div>
-      <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        {groups.map(g => (
-          <div key={g.id} className={`rounded-md p-3 ${over === g.id ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-ink-50'}`}
-            onDragOver={e => { e.preventDefault(); setOver(g.id) }} onDragLeave={() => setOver(o => (o === g.id ? null : o))}
-            onDrop={e => { e.preventDefault(); setOver(null); move(e.dataTransfer.getData('text/plain'), g.id) }}>
-            <b>{t('groupN', { name: g.name })}</b>
-            <select className={`${inp} my-1`} aria-label={t('court')} value={courtOf(g.id) ?? ''} disabled={busy} onChange={e => setCourt(g.id, e.target.value)}>
-              <option value="">{t('noCourt')}</option>
-              {courts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-            <ul>{data.teams.filter(x => x.group_id === g.id).map(x => (
-              <li key={x.id} draggable className="cursor-grab" onDragStart={e => e.dataTransfer.setData('text/plain', x.id)}>{teamLabel(x)}</li>
-            ))}</ul>
-          </div>
-        ))}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy={busy}>
+        {groups.map(g => {
+          const members = data.teams.filter(x => x.group_id === g.id)
+          const n = data.matches.filter(m => m.group_id === g.id).length
+          return (
+            <GroupCardShell key={g.id} title={t('groupN', { name: g.name })} count={t('teamsCount', { n: members.length })}
+              over={over === g.id} drag={dragProps(g.id)}>
+              <div className="flex items-center gap-2 border-b border-ink-100 px-3 py-2 text-sm">
+                <span className="muted">{t('court')}</span>
+                <select className={`${inp} !h-8 !w-auto`} aria-label={t('court')} value={courtOf(g.id) ?? ''} disabled={busy} onChange={e => setCourt(g.id, e.target.value)}>
+                  <option value="">{t('noCourt')}</option>
+                  {courts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <TeamList teams={members} />
+              {n > 0 && <div className="border-t border-ink-100 px-3 py-2 text-xs text-ink-500">{t('sectionCount', { n })}</div>}
+            </GroupCardShell>
+          )
+        })}
+        {groups.length > 0 && ungrouped.length > 0 && (
+          <GroupCardShell title={t('ungrouped')} count={t('teamsCount', { n: ungrouped.length })} over={over === ''} drag={dragProps('')} dark>
+            <TeamList teams={ungrouped} />
+          </GroupCardShell>
+        )}
       </div>
       <p className="muted mt-2 text-xs">{t('dragHint')}</p>
     </Section>
+  )
+}
+
+function GroupCardShell(p: { title: string; count: string; over: boolean; dark?: boolean; drag: object; children: ReactNode }) {
+  return (
+    <div className={`card overflow-hidden ${p.over ? 'ring-2 ring-brand-500' : ''}`} {...p.drag}>
+      <h3 className={`display flex items-center justify-between border-b-2 border-gold px-3 py-2 text-lg text-white ${p.dark ? 'bg-ink-700' : 'bg-brand-900'}`}>
+        <span>{p.title}</span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${p.dark ? 'bg-ink-800 text-ink-100' : 'bg-brand-800 text-brand-100'}`}>{p.count}</span>
+      </h3>
+      {p.children}
+    </div>
+  )
+}
+
+function TeamList({ teams }: { teams: TabProps['data']['teams'] }) {
+  const t = useT()
+  if (!teams.length) return <div className="m-3 rounded-md border-2 border-dashed border-ink-200 p-4 text-center text-sm text-ink-400">{t('dropHere')}</div>
+  return (
+    <ul>{teams.map(x => (
+      <li key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/plain', x.id)}
+        className="flex cursor-grab items-center gap-2 border-b border-ink-100 px-3 py-2 text-sm last:border-0 hover:bg-ink-50 active:cursor-grabbing">
+        <span className="text-ink-300" aria-hidden>⋮⋮</span>
+        {x.name && <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-ink-100 px-1.5 text-xs font-bold text-ink-700">{x.name}</span>}
+        <span className="hidden sm:inline-flex"><Avatar name={x.name || x.player1} /></span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{x.player1} – {x.player2}</span>
+        {x.seed != null && <span className="rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-500">{t('seed')} {x.seed}</span>}
+      </li>
+    ))}</ul>
   )
 }
 
