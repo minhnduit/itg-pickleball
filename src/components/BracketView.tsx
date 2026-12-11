@@ -2,6 +2,7 @@ import type { Group, Match, Stage, Team } from '../lib/types'
 import { displayLabel, slotLabel, teamName, teamShort } from '../lib/display'
 import { useT, type T } from '../lib/i18n'
 import { Avatar } from './Avatar'
+import { TeamLines } from './TeamLines'
 import { Icon } from './Icon'
 
 function roundTitle(r: number, rounds: number, t: T) {
@@ -26,23 +27,17 @@ export function BracketView({ stage, matches, teams, groups, stages, allMatches,
     const win = done && m.winner === s
     const lose = done && m.winner !== s
     const team = id ? teams.find(x => x.id === id) : undefined
-    const weight = win ? 'font-bold' : lose ? 'font-semibold text-ink-400' : 'font-semibold'
     return (
       <div className={`flex ${id ? 'items-start' : 'items-center'} gap-2`}>
         {!id && <Avatar name={teamShort(teams, id)} placeholder />}
-        {team?.name && (
-          <span className={`shrink-0 inline-flex items-center justify-center rounded-md bg-ink-100 px-1.5 font-bold ${lose ? 'text-ink-400' : 'text-ink-700'} ${tv ? 'h-8 min-w-11 text-base' : 'h-6 min-w-8 text-xs'}`}>{team.name}</span>
-        )}
         {!id ? (
           <span className={`min-w-0 flex-1 truncate ${tv ? 'text-xl' : 'text-sm'} italic text-ink-400`}>
             {slotLabel(s === 'A' ? m.slot_a : m.slot_b, ctx, t)}
           </span>
         ) : (
-          <span className={`min-w-0 flex-1 leading-tight ${tv ? 'text-lg' : 'break-words text-sm'} ${weight}`}>
-            {team ? <><span className={`block ${tv ? 'truncate' : ''}`}>{team.player1}</span><span className={`block ${tv ? 'truncate' : ''}`}>{team.player2}</span></> : teamName(teams, id)}
-          </span>
+          <TeamLines team={team} fallback={teamName(teams, id)} size={tv ? 'tv' : 'sm'} muted={lose} bold={win} truncate={!tv} />
         )}
-        <span className={`self-center font-score ${tv ? 'text-3xl' : 'text-xl'} font-bold tnum ${lose ? 'text-ink-400' : ''}`}>
+        <span className={`self-center font-score ${tv ? 'text-4xl' : 'text-xl'} font-bold tnum ${lose ? 'text-ink-400' : ''}`}>
           {m.status === 'scheduled' ? '' : s === 'A' ? m.score_a : m.score_b}
         </span>
       </div>
@@ -53,9 +48,9 @@ export function BracketView({ stage, matches, teams, groups, stages, allMatches,
       {rounds.map(r => (
         <div key={r} className={tv ? 'flex min-w-0 flex-1 flex-col' : 'flex shrink-0 flex-col'}>
           <div className={`display mb-2 flex items-center gap-1.5 ${tv ? 'text-2xl text-gold' : dark ? 'text-3xl text-gold' : 'text-base text-brand-700'}`}>{r === maxRound && <Icon name="trophy" size={dark ? 28 : 18} className="text-gold-600" />}{roundTitle(r, maxRound, t)}</div>
-          <div className="flex flex-1 flex-col justify-around gap-3">
+          <div className={`flex flex-1 flex-col justify-around ${tv ? 'gap-2' : 'gap-3'}`}>
             {mine.filter(m => m.round === r).sort((a, b) => a.position - b.position).map(m => (
-              <div key={m.id} className={`${tv ? 'w-full space-y-1 p-2' : `${dark ? 'w-72' : 'w-64'} space-y-2 p-3`} rounded-lg border ${r === maxRound ? 'border-gold border-2' : 'border-ink-200'} bg-white text-ink-900`}>
+              <div key={m.id} className={`${tv ? 'w-full space-y-0.5 p-1.5' : `${dark ? 'w-72' : 'w-64'} space-y-2 p-3`} rounded-lg border ${r === maxRound ? 'border-gold border-2' : 'border-ink-200'} bg-white text-ink-900`}>
                 <div className={`chip ${tv ? '!text-sm' : ''}`}>{displayLabel(m, stages)}</div>
                 {side(m, 'A')}{side(m, 'B')}
               </div>

@@ -1,7 +1,7 @@
 import type { Match, Stage, Team } from '../lib/types'
-import { displayLabel, teamName, teamShort } from '../lib/display'
+import { displayLabel, teamName } from '../lib/display'
 import { useT } from '../lib/i18n'
-import { Avatar } from './Avatar'
+import { TeamLines } from './TeamLines'
 import { StatusPill } from './StatusPill'
 
 export const needsSwitch = (m: Match) =>
@@ -17,15 +17,14 @@ export function ScoreCard({ match, teams, stages, size = 'sm', courtName, big = 
   const row = (side: 'A' | 'B') => {
     const id = side === 'A' ? match.team_a_id : match.team_b_id
     const score = side === 'A' ? match.score_a : match.score_b
-    const name = teamName(teams, id)
+    const team = id ? teams.find(x => x.id === id) : undefined
     const lose = done && match.winner !== side
     const serving = match.status === 'live' && match.serving_team === side
     return (
-      <div className="flex items-center gap-3">
-        <Avatar name={teamShort(teams, id)} size={tv ? 'lg' : 'md'} />
-        <div className={`min-w-0 flex-1 truncate ${tv ? 'text-4xl' : 'text-base'} ${done && match.winner === side ? 'font-bold' : 'font-semibold'} ${lose ? (tv ? 'text-brand-100/50' : 'text-ink-400') : ''}`}>{name}</div>
+      <div className={`flex gap-3 ${id ? 'items-start' : 'items-center'}`}>
+        <TeamLines team={team} fallback={teamName(teams, id)} size={tv ? 'tv' : big ? 'md' : 'sm'} dark={tv} muted={lose} bold={done && match.winner === side} />
         {serving && <span title={`${t('serving')} ${match.server_number}`} className={`flex shrink-0 ${tv ? 'gap-2' : 'gap-1'}`}>{Array.from({ length: match.server_number ?? 1 }, (_, i) => <span key={i} className={`rounded-full bg-gold ${tv ? 'h-7 w-7' : 'h-2.5 w-2.5 ring-1 ring-gold-600'}`} />)}</span>}
-        <div className={`font-score font-bold leading-none tnum ${tv ? 'text-[132px]' : big ? 'text-6xl' : 'text-4xl'} ${lose ? (tv ? 'text-brand-100/50' : 'text-ink-400') : ''}`}>{score}</div>
+        <div className={`self-center font-score font-bold leading-none tnum ${tv ? 'text-[132px]' : big ? 'text-6xl' : 'text-4xl'} ${lose ? (tv ? 'text-brand-100/50' : 'text-ink-400') : ''}`}>{score}</div>
       </div>
     )
   }

@@ -24,7 +24,7 @@ const vi = {
   searchPlaceholder: 'Tìm tên đội / vận động viên', myMatches: 'Trận của tôi', nothingFound: 'Không tìm thấy',
   lastResults: 'Kết quả gần nhất',
   // courts board / matches
-  tvView_courts: 'Sân đang đấu', tvView_standings: 'Bảng xếp hạng', tvView_brackets: 'Nhánh đấu', tvView_upnext: 'Trận tiếp theo', tvPaused: 'Tạm dừng',
+  tvView_courts: 'Sân đang đấu', tvView_standings: 'Bảng xếp hạng', tvView_brackets: 'Nhánh đấu', tvView_upnext: 'Trận tiếp theo', tvPaused: 'Tạm dừng', tvInterval: 'Thời gian mỗi slide', tvPause: 'Dừng', tvPlay: 'Chạy',
   idle: 'Sân trống', noCurrent: 'Chưa có trận', next: 'Tiếp theo', courtQueue: 'Hàng chờ', moveUp: 'Lên', moveDown: 'Xuống', playNext: 'Đánh trước', delay: 'Hoãn', unassign: 'Bỏ khỏi sân', assignMatch: 'Xếp trận...',
   takeOver: 'Chấm điểm thay', override: 'Sửa điểm', reason: 'Lý do', save: 'Lưu',
   allStages: 'Tất cả giai đoạn', allGroups: 'Tất cả bảng', allStatuses: 'Mọi trạng thái', allCourts: 'Tất cả sân', noCourt: 'Chưa có sân',
@@ -117,7 +117,7 @@ const en: Record<Key, string> = {
   pub_live: 'Live', pub_schedule: 'Schedule', pub_groups: 'Groups', pub_brackets: 'Brackets',
   searchPlaceholder: 'Search team / player', myMatches: 'My matches', nothingFound: 'Nothing found',
   lastResults: 'Last results',
-  tvView_courts: 'Live courts', tvView_standings: 'Standings', tvView_brackets: 'Brackets', tvView_upnext: 'Up next', tvPaused: 'Paused',
+  tvView_courts: 'Live courts', tvView_standings: 'Standings', tvView_brackets: 'Brackets', tvView_upnext: 'Up next', tvPaused: 'Paused', tvInterval: 'Slide duration', tvPause: 'Pause', tvPlay: 'Play',
   idle: 'Idle', noCurrent: 'No match', next: 'Next', courtQueue: 'Queue', moveUp: 'Move up', moveDown: 'Move down', playNext: 'Play next', delay: 'Delay', unassign: 'Remove from court', assignMatch: 'Assign match...',
   takeOver: 'Take over scoring', override: 'Override score', reason: 'Reason', save: 'Save',
   allStages: 'All stages', allGroups: 'All groups', allStatuses: 'All statuses', allCourts: 'All courts', noCourt: 'No court',
